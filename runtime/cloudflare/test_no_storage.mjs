@@ -72,7 +72,7 @@ test('without storage a slot that just came due is started once, under its slot 
   // The other three are hours past their slots: nothing is started for them.
   assert.equal(memory.modules.robotics.status, 'not_started_no_storage');
   assert.equal(memory.modules.sports_teams.status, 'not_started_no_storage');
-  assert.equal(memory.modules.sportsbook.status, 'success');
+  assert.equal(memory.modules.sportsbook.status, 'not_started_no_storage');
 });
 
 test('without storage and without memory, the run name on GitHub prevents a second start', async () => {
@@ -113,30 +113,32 @@ test('without storage the database circuit breaker still holds every run', async
 });
 
 test('without storage sportsbook is asked once, then its delivery is started once', async () => {
-  const { instance } = blocked({ SPORTSBOOK_DELIVERY: 'on' }); const { posts } = fakeGithub(instance);
-  let health = { scrape_running: false, scheduler_slot: { slot: '2026-11-21T11:00:00.000Z', status: 'healthy', ended_at: '2026-11-21T11:02:11.000Z' } };
-  const asked = [];
-  instance.space = async (config, path, run) => { if (run) { asked.push(path); return { started: true }; } return health; };
+  const { instance } = blocked({ SPORTSBOOK_DELIVERY: 'on' }); const { runs, posts } = fakeGithub(instance);
+  const sbKey = `${SB.repo} ${SB.workflow}`;
   const start = Date.parse(SB_SLOT);
   await instance.tickWithoutStorage(start + 1000, new Error(LIMIT));
-  health = { scrape_running: true, current_slot: SB_SLOT, scheduler_slot: health.scheduler_slot };
   let memory = await instance.tickWithoutStorage(start + 60000, new Error(LIMIT));
   assert.equal(memory.modules.sportsbook.status, 'in_progress');
-  health = { scrape_running: false, scheduler_slot: { slot: SB_SLOT, status: 'healthy', ended_at: '2026-11-21T23:03:00.000Z' } };
+  runs[sbKey][0] = { id: 1, display_title: `${SB.prefix} ${SB_SLOT}`, status: 'completed', conclusion: 'success', updated_at: '2026-11-21T23:03:00.000Z' };
   await instance.tickWithoutStorage(start + 300000, new Error(LIMIT));
   memory = await instance.tickWithoutStorage(start + 600000, new Error(LIMIT));
-  assert.deepEqual(asked, [`/api/run?slot=${encodeURIComponent(SB_SLOT)}`]);
+  const scrapes = posts.filter(p => p.workflow === sbKey);
   const deliveries = posts.filter(p => p.workflow === `${SB.deliver.repo} ${SB.deliver.workflow}`);
+  assert.deepEqual(scrapes, [{ workflow: sbKey, slot: SB_SLOT }]);
   assert.deepEqual(deliveries, [{ workflow: `${SB.deliver.repo} ${SB.deliver.workflow}`, slot: SB_SLOT }]);
   assert.equal(memory.modules.sportsbook.status, 'success');
   assert.equal(memory.modules.sportsbook.delivery_status, 'in_progress');
-  // Tech, robotics and sports teams were not due at 23:00: only the delivery was posted to GitHub.
-  assert.equal(posts.length, 1);
+  // Tech, robotics and sports teams were not due at 23:00: only sportsbook scrape + delivery were posted.
+  assert.equal(posts.length, 2);
 });
 
 test('one module failing without storage does not stop the others', async () => {
   const { instance } = blocked(); const { posts } = fakeGithub(instance);
-  instance.space = async () => { throw new Error('Space 503 /api/health'); };
+  const orig = instance.github;
+  instance.github = async (path, body) => {
+    if (path.includes('sportsbook-scrape.yml')) throw new Error('GitHub 502 runs');
+    return orig(path, body);
+  };
   const memory = await instance.tickWithoutStorage(Date.parse(TECH_SLOT) + 1000, new Error(LIMIT));
   assert.equal(posts.length, 1);
   assert.equal(memory.modules.sportsbook.status, 'error');

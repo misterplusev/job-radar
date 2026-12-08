@@ -9,22 +9,22 @@ const SB = MODULES.find(m => m.id === 'sportsbook');
 const SLOT = dueSlot(NOW, SB.minute, SB.everyHours, SB.hourOffset);
 const DISPATCH = 'repos/misterplusev/job-radar/actions/workflows/sportsbook-deliver.yml/dispatches';
 
-function fixture(env = {}, slotStatus = 'healthy') {
+function fixture(env = {}, slotConclusion = 'success') {
   let stored = { paused: false, modules: {} };
   const state = { storage: { get: async () => structuredClone(stored), put: async (_, value) => { stored = structuredClone(value); }, getAlarm: async () => null, setAlarm: async () => {}, deleteAlarm: async () => {} },
     blockConcurrencyWhile: callback => callback() };
   const instance = new JobsScheduler(state, { GITHUB_TOKEN: 'fake', ...env });
   const calls = { dispatch: [], lookups: 0, runs: [], failDispatch: 0 };
+  const scrapeRun = { id: 500, display_title: `${SB.prefix} ${SLOT}`, status: 'completed', conclusion: slotConclusion, updated_at: new Date(NOW - 60000).toISOString(), html_url: 'https://example/500' };
   instance.github = async (path, body) => {
     if (path === DISPATCH) {
       if (calls.failDispatch > 0) { calls.failDispatch--; throw new Error('GitHub 502 dispatches'); }
       calls.dispatch.push(body); return null;
     }
     if (path.includes('sportsbook-deliver.yml/runs')) { calls.lookups++; return { workflow_runs: calls.runs }; }
+    if (path.includes('sportsbook-scrape.yml/runs')) return { workflow_runs: [scrapeRun] };
     return body ? null : { workflow_runs: [{ status: 'in_progress' }] };   // other modules: busy, never dispatched
   };
-  instance.space = async (config, path, run = false) => run ? { started: true }
-    : { scrape_running: false, scheduler_slot: { slot: SLOT, status: slotStatus, ended_at: new Date(NOW - 60000).toISOString() } };
   return { instance, calls, value: () => stored };
 }
 
@@ -50,9 +50,9 @@ test('with the switch on, a finished slot starts delivery exactly once, labelled
   assert.equal(value().modules.sportsbook.delivery_status, 'awaiting_run');
 });
 
-test('a degraded or failed scrape still drains what was queued', async () => {
-  for (const status of ['degraded', 'failed']) {
-    const { instance, calls } = fixture({ SPORTSBOOK_DELIVERY: 'on' }, status);
+test('a failed or timed-out scrape still drains what was queued', async () => {
+  for (const conclusion of ['failure', 'timed_out']) {
+    const { instance, calls } = fixture({ SPORTSBOOK_DELIVERY: 'on' }, conclusion);
     await instance.tick('alarm', NOW);
     assert.equal(calls.dispatch.length, 1);
   }
@@ -111,4 +111,22 @@ test('a delivery that was started but never appears is reported after 15 minutes
   assert.equal(value().modules.sportsbook.error || null, null);
   await instance.tick('alarm', NOW + 20 * 60000);
   assert.match(value().modules.sportsbook.error || '', /no matching run/);
+});
+
+test('sportsbook module targets sportsbook-scrape.yml on misterplusev/job-radar', () => {
+  assert.equal(SB.repo, 'misterplusev/job-radar');
+  assert.equal(SB.workflow, 'sportsbook-scrape.yml');
+  assert.equal(SB.prefix, 'sportsbook-scrape');
+  assert.equal(SB.kind, undefined);
+  assert.equal(SB.everyHours, 12);
+  assert.equal(SB.hourOffset, 11);
+});
+
+test('a failed scrape preserves its scrape error even after delivery succeeds', async () => {
+  const { instance, calls, value } = fixture({ SPORTSBOOK_DELIVERY: 'on' }, 'failure');
+  await instance.tick('alarm', NOW);
+  calls.runs = [{ id: 91, display_title: `sportsbook-deliver ${SLOT}`, status: 'completed', conclusion: 'success' }];
+  await instance.tick('alarm', NOW + 300000);
+  assert.equal(value().modules.sportsbook.delivery_status, 'success');
+  assert.match(value().modules.sportsbook.error || '', /Run 500 completed failure/);
 });

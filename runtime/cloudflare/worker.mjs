@@ -16,8 +16,8 @@ export const MODULES = [
   { id: 'robotics', repo: 'misterplusev/job-radar', workflow: 'pipeline.yml', prefix: 'job-radar', minute: 9, everyHours: 12, hourOffset: 0 },
   { id: 'tech', repo: 'misterplusev/job-radar-tech', workflow: 'pipeline.yml', prefix: 'job-radar', minute: 37, everyHours: 12, hourOffset: 9 },
   { id: 'sports_teams', repo: 'misterplusev/job-radar', workflow: 'sports-teams.yml', prefix: 'sports-teams', minute: 23, everyHours: 12, hourOffset: 10 },
-  { id: 'sportsbook', kind: 'space', urlEnv: 'SPORTSBOOK_SPACE_URL', minute: 0, everyHours: 12, hourOffset: 11,
-    // Discord delivery for sportsbook runs as a GitHub workflow (the Space cannot reach Discord).
+  { id: 'sportsbook', repo: 'misterplusev/job-radar', workflow: 'sportsbook-scrape.yml', prefix: 'sportsbook-scrape', minute: 0, everyHours: 12, hourOffset: 11,
+    // Discord delivery for sportsbook runs as its own GitHub workflow after each scrape slot completes.
     deliver: { repo: 'misterplusev/job-radar', workflow: 'sportsbook-deliver.yml', prefix: 'sportsbook-deliver' } },
 ];
 
@@ -331,6 +331,9 @@ export class JobsScheduler {
               record.error = `Run ${match.id} completed ${match.conclusion}`;
             }
           }
+          if (match.status === 'completed' && config.deliver) {
+            await this.dispatchDelivery(config, record, slot, state, origin);
+          }
           continue;
         }
         // A persisted acceptance receipt and run-name lookup prevent duplicate dispatch.
@@ -390,7 +393,7 @@ export class JobsScheduler {
     const base = `repos/${target.repo}/actions/workflows/${target.workflow}`;
     const runs = (await this.github(`${base}/runs?branch=master&per_page=30`)).workflow_runs;
     const match = runs.find(run => run.display_title === title);
-    if (match) return { status: match.status === 'completed' ? match.conclusion : match.status, run_id: match.id };
+    if (match) return { status: match.status === 'completed' ? match.conclusion : match.status, run_id: match.id, completed: match.status === 'completed', updated_at: match.updated_at || null };
     if (runs.some(run => run.status !== 'completed')) return { status: 'deferred_running' };
     if (!due) return { status: 'not_started_no_storage' };
     if (record[stamp] && now - Date.parse(record[stamp]) < 15 * 60000) return { status: 'awaiting_run' };
@@ -419,7 +422,14 @@ export class JobsScheduler {
       try {
         record.error = null;
         if (config.kind !== 'space') {
-          Object.assign(record, await this.startByName(config, `${config.prefix} ${slot}`, slot, record, 'dispatched_at', now, due));
+          const started = await this.startByName(config, `${config.prefix} ${slot}`, slot, record, 'dispatched_at', now, due);
+          Object.assign(record, { status: started.status, ...(started.run_id ? { run_id: started.run_id } : {}) });
+          if (started.completed && config.deliver && this.env.SPORTSBOOK_DELIVERY === 'on') {
+            const fresh = !started.updated_at || now - Date.parse(started.updated_at) <= NO_STORAGE_DELIVERY_WINDOW_MS;
+            const delivery = await this.startByName(config.deliver, `${config.deliver.prefix} ${slot}`, slot, record, 'delivery_dispatched_at', now, fresh);
+            record.delivery_status = delivery.status;
+            record.delivery_run_id = delivery.run_id || null;
+          }
           continue;
         }
         const health = await this.space(config, '/api/health');

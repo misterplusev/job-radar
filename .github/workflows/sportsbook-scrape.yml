@@ -1,0 +1,176 @@
+name: sportsbook-scrape
+run-name: sportsbook-scrape ${{ inputs.scheduler_slot || inputs.slot || github.event_name }}
+
+# Replaces the 24/7 HuggingFace Space (`abetco/sportsbook-jobs`) with a 2x/day
+# GitHub Actions container run (~2 min/run, $0/mo on public repo), freeing a
+# 16 GB HF Docker slot for the 50-book Rust Hub.
+#
+# Cloudflare (`abet-jobs-scheduler`) owns primary dispatch at 11:00 and 23:00 UTC.
+# The cron below is a backup safety net with slot-level deduplication so a
+# Cloudflare-dispatched slot is never scraped twice.
+on:
+  workflow_dispatch:
+    inputs:
+      slot:
+        description: Optional UTC slot label for manual operator runs (ISO-8601)
+        type: string
+        required: false
+      scheduler_slot:
+        description: UTC slot assigned by the Cloudflare scheduler
+        type: string
+        required: false
+      trigger_source:
+        description: Dispatch origin (cloudflare, manual, schedule)
+        type: string
+        default: manual
+        required: false
+      deliver:
+        description: Dispatch sportsbook-deliver.yml after scraping (auto-skipped when trigger_source=cloudflare, since the scheduler owns delivery)
+        type: boolean
+        default: true
+        required: false
+  schedule:
+    - cron: '0 11,23 * * *'
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: sportsbook-scrape
+  cancel-in-progress: false
+
+jobs:
+  dedup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      skip: ${{ steps.check.outputs.skip }}
+      slot: ${{ steps.check.outputs.slot }}
+      trigger: ${{ steps.check.outputs.trigger }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_SCHEDULER_SLOT: ${{ inputs.scheduler_slot }}
+          INPUT_SLOT: ${{ inputs.slot }}
+          INPUT_TRIGGER: ${{ inputs.trigger_source }}
+        run: |
+          slot="${INPUT_SCHEDULER_SLOT:-$INPUT_SLOT}"
+          if [ -z "$slot" ]; then
+            slot="$(date -u +%Y-%m-%dT%H:00:00.000Z)"
+          fi
+          trigger="${INPUT_TRIGGER:-$EVENT_NAME}"
+          skip="false"
+          if [ "$EVENT_NAME" = "schedule" ]; then
+            # Skip backup cron if Cloudflare already dispatched this exact UTC hour slot.
+            found=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/sportsbook-scrape.yml/runs?branch=master&per_page=15" \
+              --jq "[.workflow_runs[] | select(.event == \"workflow_dispatch\" and .display_title == \"sportsbook-scrape ${slot}\")] | length" || echo 0)
+            if [ "${found:-0}" -gt 0 ]; then
+              echo "Cloudflare workflow_dispatch already ran for slot ${slot}; skipping backup cron."
+              skip="true"
+            fi
+          fi
+          echo "slot=${slot}" >> "$GITHUB_OUTPUT"
+          echo "trigger=${trigger}" >> "$GITHUB_OUTPUT"
+          echo "skip=${skip}" >> "$GITHUB_OUTPUT"
+
+  scrape:
+    needs: dedup
+    if: ${{ needs.dedup.outputs.skip != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    # Exact Playwright Chromium container used by abetco/sportsbook-jobs Dockerfile.
+    # Only 2-3 of 24 providers need Chromium (DraftKings, Caesars, Rebet Lane 2);
+    # the other providers run over plain HTTP/curl-cffi.
+    container:
+      image: mcr.microsoft.com/playwright/python:v1.58.0-jammy
+    env:
+      ABET_BASE_DIR: ${{ github.workspace }}/sportsbook
+      ABET_JOBS_MANIFEST_PATH: ${{ github.workspace }}/sportsbook/data/runtime/latest_scrape_manifest.json
+      ABET_JOBS_RUN_ID: ${{ github.run_id }}
+      ABET_TRIGGER_SOURCE: ${{ needs.dedup.outputs.trigger }}
+      PYTHONUNBUFFERED: '1'
+      PYTHONUTF8: '1'
+      PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
+      SPORTSBOOK_OUTBOX: '1'
+      WORKDAY_LISTINGS_ENABLED: '1'
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      DISCORD_WEBHOOK_SPORTSBOOK: ${{ secrets.DISCORD_WEBHOOK_SPORTSBOOK }}
+      GUSTO_RELAY_SSH_KEY: ${{ secrets.GUSTO_RELAY_SSH_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install sportsbook scraper Python dependencies
+        run: |
+          mkdir -p sportsbook/data/logs sportsbook/data/runtime
+          pip install --no-cache-dir -r sportsbook/scripts/requirements.txt
+
+      - name: Verify scraper syntax and imports
+        run: |
+          python -m py_compile sportsbook/scripts/scrape.py sportsbook/scripts/provider_runner.py sportsbook/scripts/providers/*.py sportsbook/scripts/lib/*.py
+          python -c "import playwright, requests, bs4, curl_cffi, paramiko; print('imports OK')"
+
+      - name: Run 24-provider sportsbook jobs scrape (incl. Rebet Gusto SSH relay)
+        id: scrape
+        run: python -u sportsbook/scripts/scrape.py
+
+      - name: Print sanitized run manifest summary
+        if: ${{ always() }}
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          p = Path("sportsbook/data/runtime/latest_scrape_manifest.json")
+          if not p.exists():
+              print("[MANIFEST] not written")
+              raise SystemExit(0)
+          m = json.loads(p.read_text(encoding="utf-8"))
+          print(json.dumps({
+              "overall_status": m.get("overall_status"),
+              "jobs_collected": m.get("jobs_collected"),
+              "jobs_published": m.get("jobs_published"),
+              "providers_expected": len(m.get("providers_expected") or []),
+              "providers_success": len(m.get("providers_success") or []),
+              "providers_empty": m.get("providers_empty") or [],
+              "providers_error": m.get("providers_error") or [],
+              "providers_timeout": m.get("providers_timeout") or [],
+              "duration_ms": m.get("duration_ms"),
+          }, indent=2))
+          PY
+
+      - name: Upload scrape manifest artifact
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: sportsbook-scrape-manifest-${{ github.run_id }}
+          path: sportsbook/data/runtime/latest_scrape_manifest.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+  handoff_deliver:
+    needs: [dedup, scrape]
+    # For Cloudflare-scheduled slots, abet-jobs-scheduler owns dispatching
+    # sportsbook-deliver.yml (single-sender contract). For manual operator runs
+    # or backup cron runs, hand off directly to sportsbook-deliver.yml here.
+    if: >-
+      ${{ always() &&
+          needs.dedup.outputs.skip != 'true' &&
+          needs.dedup.outputs.trigger != 'cloudflare' &&
+          inputs.deliver != false }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Trigger sportsbook-deliver.yml for queued outbox notifications
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SLOT: ${{ needs.dedup.outputs.slot }}
+          TRIGGER: ${{ needs.dedup.outputs.trigger }}
+        run: |
+          gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/workflows/sportsbook-deliver.yml/dispatches" \
+            -f ref=master \
+            -f "inputs[scheduler_slot]=${SLOT}" \
+            -f "inputs[trigger_source]=${TRIGGER}"
+          echo "Dispatched sportsbook-deliver.yml for slot=${SLOT} trigger=${TRIGGER}"

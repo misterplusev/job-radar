@@ -41,8 +41,9 @@ test('repeated ticks dispatch once and preserve accepted receipts', async () => 
   const { instance, value } = fixture(); const calls = [];
   instance.github = async (path, body) => { if (body) { calls.push(body); return null; } return { workflow_runs: [] }; };
   await instance.tick('cron', NOW); await instance.tick('cron', NOW + 300000);
-  assert.equal(calls.length, 3); assert.equal(value().modules.tech.attempts, 1);
+  assert.equal(calls.length, 4); assert.equal(value().modules.tech.attempts, 1);
   assert.equal(value().modules.robotics.dispatch_origin, 'cron');
+  assert.equal(value().modules.sportsbook.attempts, 1);
 });
 test('run title recovery prevents redispatch after lost local acknowledgement', async () => {
   const { instance } = fixture();
@@ -70,7 +71,7 @@ test('dispatch attempts are bounded and stale health is exposed', async () => {
   instance.github = async (path, body) => { if (body) calls++; return body ? null : { workflow_runs: [] }; };
   await instance.tick('cron', NOW); await instance.tick('cron', NOW + 16 * 60000);
   const result = await instance.tick('cron', NOW + 17 * 60000);
-  assert.equal(calls, 6);
+  assert.equal(calls, 8);
   assert.equal(instance.health(result, NOW + 3600000).status, 'degraded');
 });
 test('health allows one full period plus grace before calling a module overdue', () => {
@@ -89,84 +90,97 @@ test('sports teams dispatches its own workflow without blocking robotics', async
   };
   const result=await instance.tick('alarm',NOW);
   assert.equal(result.modules.sports_teams.status,'deferred_running');
-  assert.equal(writes.length,2);
-  assert.ok(writes.every(w=>w.path.includes('pipeline.yml')));
+  assert.equal(writes.length,3);
+  assert.ok(writes.some(w=>w.path.includes('sportsbook-scrape.yml')));
+  assert.equal(writes.filter(w=>w.path.includes('pipeline.yml')).length,2);
 });
 test('public mutating endpoints require a control token', async () => {
   const response = await worker.fetch(new Request('https://example/enable', { method: 'POST' }), { CONTROL_TOKEN: 'fake' });
   assert.equal(response.status, 401);
 });
 
-// ---- sportsbook: same scheduler, started over HTTP on its Hugging Face Space ----
+// ---- sportsbook: GitHub Actions workflow_dispatch (same scheduler contract as robotics/tech/sports_teams) ----
 const SB = MODULES.find(m => m.id === 'sportsbook');
 const SB_SLOT = dueSlot(NOW, SB.minute, SB.everyHours, SB.hourOffset);
-function spaceFixture(health) {
+const SB_SPACE_ROLLBACK = { id: 'sportsbook', kind: 'space', urlEnv: 'SPORTSBOOK_SPACE_URL', minute: 0, everyHours: 12, hourOffset: 11 };
+function sbGithubFixture(runsFn) {
   const made = fixture(); const calls = [];
-  made.instance.github = async (path, body) => body ? null : { workflow_runs: [{ status: 'in_progress' }] };
-  made.instance.space = async (config, path, run = false) => {
-    calls.push({ id: config.id, path, run });
-    return run ? { started: true } : health();
+  made.instance.github = async (path, body) => {
+    if (path.includes('sportsbook-scrape.yml')) {
+      calls.push({ path, body });
+      return body ? null : { workflow_runs: runsFn() };
+    }
+    return body ? null : { workflow_runs: [{ status: 'in_progress' }] };
   };
   return { ...made, calls };
 }
-test('sportsbook is asked to run once per slot, with the slot as its receipt', async () => {
-  const { instance, calls, value } = spaceFixture(() => ({ scrape_running: false, scheduler_slot: null }));
+test('sportsbook is dispatched via workflow_dispatch once per slot, with the slot as its receipt', async () => {
+  const { instance, calls, value } = sbGithubFixture(() => []);
   await instance.tick('alarm', NOW); await instance.tick('alarm', NOW + 300000);
-  const runs = calls.filter(c => c.run);
+  const runs = calls.filter(c => c.body);
   assert.equal(runs.length, 1);
-  assert.equal(runs[0].path, `/api/run?slot=${encodeURIComponent(SB_SLOT)}`);
+  assert.equal(runs[0].path, 'repos/misterplusev/job-radar/actions/workflows/sportsbook-scrape.yml/dispatches');
+  assert.deepEqual(runs[0].body, { ref: 'master', inputs: { scheduler_slot: SB_SLOT, trigger_source: 'cloudflare' } });
   assert.equal(value().modules.sportsbook.attempts, 1);
   assert.equal(value().modules.sportsbook.status, 'awaiting_run');
 });
-test('sportsbook slot is complete when the Space reports that slot finished', async () => {
+test('sportsbook slot is complete when GitHub reports that slot finished', async () => {
   const ended = new Date(NOW - 60000).toISOString();
-  const { instance, calls } = spaceFixture(() => ({ scrape_running: false, scheduler_slot: { slot: SB_SLOT, status: 'healthy', ended_at: ended } }));
+  const { instance, calls } = sbGithubFixture(() => [{ id: 88, display_title: `${SB.prefix} ${SB_SLOT}`, status: 'completed', conclusion: 'success', updated_at: ended, html_url: 'https://example/88' }]);
   const result = await instance.tick('alarm', NOW);
   assert.equal(result.modules.sportsbook.status, 'success');
   assert.equal(result.modules.sportsbook.last_success, ended);
-  assert.equal(calls.filter(c => c.run).length, 0);
+  assert.equal(calls.filter(c => c.body).length, 0);
 });
-test('a sportsbook run that ended degraded or failed is reported, not retried', async () => {
-  const { instance, calls } = spaceFixture(() => ({ scrape_running: false, scheduler_slot: { slot: SB_SLOT, status: 'failed', ended_at: new Date(NOW).toISOString() } }));
+test('a sportsbook run that ended failure is reported, not retried', async () => {
+  const { instance, calls } = sbGithubFixture(() => [{ id: 89, display_title: `${SB.prefix} ${SB_SLOT}`, status: 'completed', conclusion: 'failure', updated_at: new Date(NOW).toISOString(), html_url: 'https://example/89' }]);
   const result = await instance.tick('alarm', NOW);
-  assert.equal(result.modules.sportsbook.status, 'failed');
-  assert.match(result.modules.sportsbook.error, /ended failed/);
-  assert.equal(calls.filter(c => c.run).length, 0);
+  assert.equal(result.modules.sportsbook.status, 'failure');
+  assert.match(result.modules.sportsbook.error, /Run 89 completed failure/);
+  assert.equal(calls.filter(c => c.body).length, 0);
 });
 test('a running sportsbook scrape defers the request and keeps the last success', async () => {
   const made = fixture({ paused: false, modules: { sportsbook: { slot: 'older', attempts: 1, last_success: '2026-11-11T03:16:00.000Z' } } });
-  made.instance.github = async (path, body) => body ? null : { workflow_runs: [{ status: 'in_progress' }] };
-  let ran = 0;
-  made.instance.space = async (config, path, run = false) => { if (run) ran++; return { scrape_running: true, current_slot: null, scheduler_slot: null }; };
+  let dispatches = 0;
+  made.instance.github = async (path, body) => {
+    if (body) dispatches++;
+    return path.includes('sportsbook-scrape.yml')
+      ? { workflow_runs: [{ id: 90, display_title: 'sportsbook-scrape manual', status: 'in_progress' }, { id: 80, status: 'completed', conclusion: 'success', updated_at: '2026-11-11T03:16:00.000Z' }] }
+      : { workflow_runs: [{ status: 'in_progress' }] };
+  };
   const result = await made.instance.tick('alarm', NOW);
   assert.equal(result.modules.sportsbook.status, 'deferred_running');
   assert.equal(result.modules.sportsbook.last_success, '2026-11-11T03:16:00.000Z');
-  assert.equal(ran, 0);
+  assert.equal(dispatches, 0);
 });
 test('sportsbook requests are bounded at two per slot', async () => {
-  const { instance, calls } = spaceFixture(() => ({ scrape_running: false, scheduler_slot: null }));
-  const start = Date.parse('2026-11-11T03:00:00Z');  // all three ticks fall in the 03:00 slot
+  const { instance, calls } = sbGithubFixture(() => []);
+  const start = Date.parse('2026-11-11T11:00:00Z');
   await instance.tick('alarm', start); await instance.tick('alarm', start + 16 * 60000);
   const result = await instance.tick('alarm', start + 32 * 60000);
-  assert.equal(calls.filter(c => c.run).length, 2);
+  assert.equal(calls.filter(c => c.body).length, 2);
   assert.equal(result.modules.sportsbook.status, 'failed');
 });
-test('an unconfigured or unreachable Space does not block the other three', async () => {
+test('a failing sportsbook workflow lookup does not block the other three', async () => {
   const { instance } = fixture(); const writes = [];
-  instance.github = async (path, body) => { if (body) { writes.push(path); return null; } return { workflow_runs: [] }; };
+  instance.github = async (path, body) => {
+    if (path.includes('sportsbook-scrape.yml')) throw new Error('GitHub 502 sportsbook-scrape.yml');
+    if (body) { writes.push(path); return null; }
+    return { workflow_runs: [] };
+  };
   const result = await instance.tick('alarm', NOW);
   assert.equal(writes.length, 3);
   assert.equal(result.modules.sportsbook.status, 'error');
-  assert.match(result.modules.sportsbook.error, /SPORTSBOOK_SPACE_URL is not configured/);
+  assert.match(result.modules.sportsbook.error, /GitHub 502/);
 });
-test('Space requests carry the read token and run token, and never put them in errors', async () => {
+test('Space requests carry the read token and run token, and never put them in errors (rollback path)', async () => {
   const { instance } = fixture();
   instance.env = { SPORTSBOOK_SPACE_URL: 'https://space.example/', SPACE_READ_TOKEN: 'read-secret', SPACE_RUN_TOKEN: 'run-secret' };
   const seen = []; const original = globalThis.fetch;
   globalThis.fetch = async (url, init) => { seen.push({ url, init }); return new Response('{}', { status: seen.length === 1 ? 200 : 500 }); };
   try {
-    await instance.space(SB, '/api/run?slot=x', true);
-    await assert.rejects(() => instance.space(SB, '/api/health'), error => !/secret/.test(error.message) && /Space 500 \/api\/health/.test(error.message));
+    await instance.space(SB_SPACE_ROLLBACK, '/api/run?slot=x', true);
+    await assert.rejects(() => instance.space(SB_SPACE_ROLLBACK, '/api/health'), error => !/secret/.test(error.message) && /Space 500 \/api\/health/.test(error.message));
   } finally { globalThis.fetch = original; }
   assert.equal(seen[0].url, 'https://space.example/api/run?slot=x');
   assert.equal(seen[0].init.method, 'POST');
@@ -181,15 +195,15 @@ test('slower schedule preserves all four last slots during the cutover', () => {
  ['2026-11-17T00:09:00.000Z','2026-11-16T21:37:00.000Z','2026-11-16T22:23:00.000Z','2026-11-16T23:00:00.000Z']);
 });
 for (const status of ['success','degraded','failed']) {
- test('Space rebuild does not replay a completed '+status+' slot', async () => {
+ test('Space rebuild does not replay a completed '+status+' slot (rollback path)', async () => {
   const slot=dueSlot(NOW,SB.minute,SB.everyHours,SB.hourOffset);
-  const made=fixture({paused:false,modules:{sportsbook:{slot,status,attempts:1,last_success:new Date(NOW-60000).toISOString()}}});
-  made.instance.github=async()=>({workflow_runs:[{status:'in_progress'}]});
+  const made=fixture();
+  const state={paused:false,last_tick:new Date(NOW).toISOString(),modules:{sportsbook:{slot,status,attempts:1,last_success:new Date(NOW-60000).toISOString()}}};
   let sends=0;
   made.instance.space=async(config,path,run=false)=>{if(run)sends++;return {scrape_running:false,scheduler_slot:null};};
-  const result=await made.instance.tick('alarm',NOW);
-  assert.equal(sends,0); assert.equal(result.modules.sportsbook.status,status);
-  if(status!=='success')assert.match(result.modules.sportsbook.error,/ended/);
+  await made.instance.tickSpace(SB_SPACE_ROLLBACK,state.modules.sportsbook,state.modules.sportsbook,state,slot,'alarm',NOW);
+  assert.equal(sends,0); assert.equal(state.modules.sportsbook.status,status);
+  if(status!=='success')assert.match(state.modules.sportsbook.error,/ended/);
  });
 }
 

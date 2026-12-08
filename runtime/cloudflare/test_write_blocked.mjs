@@ -72,20 +72,20 @@ test('writes blocked: the alarm never throws and always arms the next one', asyn
 
 test('writes blocked: sportsbook is asked once and its Discord delivery is started once', async () => {
   const { instance } = readOnly({ SPORTSBOOK_DELIVERY: 'on' });
-  const { posts } = fakeGithub(instance);
-  let health = { scrape_running: false, scheduler_slot: { slot: '2026-11-21T11:00:00.000Z', status: 'healthy', ended_at: '2026-11-21T11:02:11.000Z' } };
-  const asked = [];
-  instance.space = async (config, path, run) => { if (run) { asked.push(path); return { started: true }; } return health; };
+  const { runs, posts } = fakeGithub(instance);
+  const sbKey = `${SB.repo} ${SB.workflow}`;
   const start = Date.parse(SB_SLOT);
   await at(instance, start + 1000, () => instance.alarm());
-  health = { scrape_running: false, scheduler_slot: { slot: SB_SLOT, status: 'healthy', ended_at: '2026-11-21T23:03:00.000Z' } };
+  runs[sbKey][0] = { id: 1, display_title: `${SB.prefix} ${SB_SLOT}`, status: 'completed', conclusion: 'success', updated_at: '2026-11-21T23:03:00.000Z' };
   for (const minutes of [5, 10]) {
     const fresh = readOnly({ SPORTSBOOK_DELIVERY: 'on' });   // a new instance each tick
-    fresh.instance.github = instance.github; fresh.instance.space = instance.space;
+    fresh.instance.github = instance.github;
     await at(fresh.instance, start + minutes * 60000, () => fresh.instance.alarm());
   }
-  assert.deepEqual(asked, [`/api/run?slot=${encodeURIComponent(SB_SLOT)}`]);
-  assert.deepEqual(posts, [{ workflow: `${SB.deliver.repo} ${SB.deliver.workflow}`, slot: SB_SLOT }]);
+  assert.deepEqual(posts, [
+    { workflow: sbKey, slot: SB_SLOT },
+    { workflow: `${SB.deliver.repo} ${SB.deliver.workflow}`, slot: SB_SLOT },
+  ]);
 });
 
 test('writes blocked: a paused scheduler stays paused and starts nothing', async () => {

@@ -38,11 +38,11 @@ test('held slots start as soon as the database answers again, once', async () =>
   assert.equal(calls.github.filter(c => c.body).length, 0);
   up = true;
   const result = await instance.tick('alarm', NOW + 600000);
-  assert.equal(calls.github.filter(c => c.body).length, 3);
-  assert.equal(calls.space.filter(c => c.run).length, 1);
+  assert.equal(calls.github.filter(c => c.body).length, 4);
+  assert.equal(calls.space.filter(c => c.run).length, 0);
   assert.equal(result.database.down_since, null);
   await instance.tick('alarm', NOW + 900000);
-  assert.equal(calls.github.filter(c => c.body).length, 3);
+  assert.equal(calls.github.filter(c => c.body).length, 4);
 });
 
 test('down_since is kept across ticks of the same outage', async () => {
@@ -57,7 +57,7 @@ test('the breaker is off, and never blocks, when it is not configured', async ()
   const { instance, calls } = fixture();
   assert.deepEqual(await instance.databaseCheck(), { ok: true, note: 'not configured' });
   await instance.tick('alarm', NOW);
-  assert.equal(calls.github.filter(c => c.body).length, 3);
+  assert.equal(calls.github.filter(c => c.body).length, 4);
 });
 
 test('the database check reads one row with the public key and treats errors as down', async () => {
@@ -100,22 +100,24 @@ test('one alert after 15 minutes of trouble, reminders every 6 hours, one recove
   assert.equal(calls.sent.length, 3);
 });
 
-test('a Space restart that forgets a finished slot does not make the scheduler run it again', async () => {
-  const sb = MODULES.find(m => m.id === 'sportsbook');
+test('a Space restart that forgets a finished slot does not make tickSpace run it again (rollback path)', async () => {
+  const spaceCfg = { id: 'sportsbook', kind: 'space', urlEnv: 'SPORTSBOOK_SPACE_URL', minute: 0, everyHours: 12, hourOffset: 11 };
   const { instance, calls } = fixture();
   const ended = new Date(NOW - 60000).toISOString();
+  const slot = '2026-11-10T23:00:00.000Z';
   let health = { scrape_running: false, scheduler_slot: { slot: null, status: 'healthy', ended_at: ended } };
   instance.space = async (config, path, run = false) => { calls.space.push({ path, run }); return run ? { started: true } : health; };
-  const first = await instance.tick('alarm', NOW);
-  health.scheduler_slot.slot = first.modules.sportsbook.slot;   // the Space reports the slot finished
+  const state = { paused: false, last_tick: new Date(NOW).toISOString(), modules: { sportsbook: { slot, attempts: 0, last_success: null } } };
+  await instance.tickSpace(spaceCfg, state.modules.sportsbook, {}, state, slot, 'alarm', NOW);
+  health.scheduler_slot.slot = slot;
   calls.space.length = 0;
-  assert.equal((await instance.tick('alarm', NOW + 300000)).modules.sportsbook.status, 'success');
+  await instance.tickSpace(spaceCfg, state.modules.sportsbook, state.modules.sportsbook, state, slot, 'alarm', NOW + 300000);
+  assert.equal(state.modules.sportsbook.status, 'success');
   health = { scrape_running: false, scheduler_slot: null };       // Space restarted: state gone
-  const after = await instance.tick('alarm', NOW + 10 * 60000);   // still inside the same slot
-  assert.equal(after.modules.sportsbook.status, 'success');
-  assert.equal(after.modules.sportsbook.last_success, ended);
+  await instance.tickSpace(spaceCfg, state.modules.sportsbook, state.modules.sportsbook, state, slot, 'alarm', NOW + 10 * 60000);
+  assert.equal(state.modules.sportsbook.status, 'success');
+  assert.equal(state.modules.sportsbook.last_success, ended);
   assert.equal(calls.space.filter(c => c.run).length, 0);
-  assert.equal(sb.kind, 'space');
 });
 
 test('no alert is sent for manual ticks or when no webhook is configured', async () => {
