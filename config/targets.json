@@ -6,6 +6,7 @@
   "_note_2026_11_19_tech_companies": "Robotics companies only. anthropic, databricks, stripe, coinbase, figma, airbnb, robinhood (greenhouse) and ramp, openai (ashby) were removed on 2026-11-19: they are tech companies and belong to job-radar-tech/config/targets.json. While they were here every one of their jobs was stored in robotics_jobs as well as tech_jobs (2,445 jobs in both tables) and none was ever announced in the robotics channel. tests/test_board_lists.py refuses them.",
   "greenhouse": [
     "waymo",
+    "gatikaiinc",
     "nuro",
     "flyzipline",
     "motional",
@@ -50,6 +51,7 @@
   ],
   "ashby": [
     "wayve",
+    "corvus-robotics",
     "1x",
     "physicalintelligence",
     "standardbots",
@@ -67,7 +69,8 @@
     "autostore",
     "rockwellautomation"
   ],
-  "indeed_queries": [
+  "_manual_discovery_only": "Indeed searches are manual discovery links and are never counted as scraped employer boards.",
+  "_indeed_queries": [
     {
       "q": "machine learning engineer",
       "l": "Remote"

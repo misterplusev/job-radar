@@ -20,6 +20,8 @@ BOARD_NAMES = {
     "figma": "Figma",
     "airbnb": "Airbnb",
     "robinhood": "Robinhood",
+    "gatikaiinc": "Gatik",
+    "corvus-robotics": "Corvus Robotics",
     "waymo": "Waymo",
     "nuro": "Nuro",
     "flyzipline": "Zipline",

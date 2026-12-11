@@ -30,7 +30,11 @@ def main():
         print(f"Latest verified catalog is {age/3600:.1f} hours old; direct collection will run.")
         if os.environ.get("REQUIRE_FRESH_WORKDAY")=="1":raise ValueError("expected fresh snapshot")
         return
-    assert bundle["schema"]==1 and len(bundle["boards"])==19
+    assert bundle["schema"]==1 and 0<len(bundle["boards"])<=19
+    missing=bundle.get("missing_sources",[])
+    assert isinstance(missing,list) and len(bundle["boards"])+len(set(missing))==19
+    if missing:
+        print(f"::warning::Incomplete coverage. Missing Workday boards: {missing}")
     path=Path(os.environ["RUNNER_TEMP"])/"verified-workday-catalog.json.gz"
     tmp=path.with_suffix(".tmp");tmp.write_bytes(raw);tmp.replace(path)
     with open(os.environ["GITHUB_ENV"],"a",encoding="utf-8") as out:print("WORKDAY_LISTINGS_FILE="+str(path),file=out)

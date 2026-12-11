@@ -62,7 +62,9 @@ def seal(source, catalog, previous=None):
     It is only required when a board skipped a posting; a callable is always called so the path stays exercised."""
     report=json.loads((source/"report.json").read_text(encoding="utf-8"))
     known=json.loads(catalog.read_text(encoding="utf-8"))
-    assert len(known)==len(report["sources"])==19 and report["all_listings_complete"]
+    assert len(known)==len(report["sources"])==19
+    assert report["all_listings_complete"] is all(row["complete"] is True for row in report["sources"])
+    missing=[]
     assert report["cleanup"]=={"remaining_owned_processes":0,"passed":True} and report["browser_count"]==1
     assert report["production_writes"]==report["discord_sends"]==0
     assert datetime.fromisoformat(report["at"]).tzinfo
@@ -73,6 +75,10 @@ def seal(source, catalog, previous=None):
     boards={};totals={"carried":0,"held":0,"new_unreadable":0,"unidentified":0}
     for i,expected in enumerate(known):
         receipt=report["sources"][i]
+        assert receipt["id"]==expected["id"]
+        if receipt["complete"] is not True:
+            missing.append(expected["id"])
+            continue
         data=json.loads((source/f"{i:02d}-jobs.json").read_text(encoding="utf-8"))
         assert data["source"]==expected and receipt["id"]==expected["id"] and receipt["complete"]
         # Postings the employer published without a title or job path are skipped by the collector and counted.
@@ -99,7 +105,10 @@ def seal(source, catalog, previous=None):
             for name in totals:totals[name]+=counts[name]
             print(f"[WORKDAY_SEAL] {key}: {skipped} posting(s) skipped by the collector: {counts}",flush=True)
         boards[key]=board
-    result={"schema":1,"observed_at":report["at"],"boards":boards}
+    if not boards:
+        raise ValueError("No complete Workday boards available")
+    result={"schema":1,"observed_at":report["at"],"boards":boards,"missing_sources":missing}
+    print(f"[WORKDAY_SEAL] {len(boards)}/{len(known)} verified. Missing {missing}",flush=True)
     if isinstance(previous,dict) and previous.get("observed_at"):result["previous_observed_at"]=previous["observed_at"]
     print(f"[WORKDAY_SEAL] previous listing: {(previous or {}).get('observed_at') or problem or 'none published yet'}; totals {totals}",flush=True)
     return result

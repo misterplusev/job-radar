@@ -30,7 +30,7 @@ class Listing:
             # its board, and one failed board fails the whole 19-board collection (run 44407253462: one Hard Rock row).
             # What still identifies it (job path, requisition fields) is kept so seal.py can carry the posting over
             # from the previous listing; otherwise the next run of every scraper would close a job that is still listed.
-            if not isinstance(path,str) or not path.startswith('/job/') or not title:
+            if not isinstance(path,str) or not path.startswith('/job/') or not isinstance(title,str) or not title.strip():
                 bad+=1;fields=row.get('bulletFields')
                 lost.append({'externalPath':path if isinstance(path,str) and path.startswith('/job/') else None,
                              'bulletFields':fields if isinstance(fields,list) and all(isinstance(f,str) for f in fields) else None})
@@ -139,6 +139,12 @@ def main():
         report['all_listings_complete']=len(report['sources'])==19 and all(s['complete'] for s in report['sources'])
         (out/'report.json').write_text(json.dumps(report,indent=2),encoding='utf-8')
         print(json.dumps(report,indent=2))
-    if not acceptance_ok(report,19):raise SystemExit(1)
+    if not acceptance_ok(report,19):
+        partial = (len(report['sources']) == len(catalog) and any(r['complete'] for r in report['sources'])
+                   and report['cleanup']['passed'] and report['cleanup']['remaining_owned_processes'] == 0
+                   and report['browser_count'] == 1 and report['production_writes'] == report['discord_sends'] == 0)
+        if not partial:
+            raise SystemExit(1)
+        print("::warning::Incomplete Workday coverage. Only verified boards may be sealed.")
 
 if __name__=='__main__':main()

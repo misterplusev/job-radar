@@ -87,6 +87,23 @@ class SealCarriesSkippedPostings(unittest.TestCase):
             self.build(folder, **build)
             return seal.seal(folder, folder / "catalog.json", before)
 
+    def test_failed_source_never_published_as_empty_or_fresh(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            self.build(folder, 0, 0)
+            report = json.loads((folder / "report.json").read_text())
+            report["all_listings_complete"] = False
+            report["sources"][0]["complete"] = False
+            (folder / "report.json").write_text(json.dumps(report))
+            data = seal.seal(folder, folder / "catalog.json", {})
+            self.assertNotIn(BOARD, data["boards"])
+            self.assertEqual(len(data["boards"]), 18)
+            self.assertEqual(data["missing_sources"], ["m:0"])
+            report["cleanup"]["passed"] = False
+            (folder / "report.json").write_text(json.dumps(report))
+            with self.assertRaises(AssertionError):
+                seal.seal(folder, folder / "catalog.json", {})
+
     def test_board_with_one_skipped_posting_is_sealed(self):
         data = self.sealed({}, skipped_in_receipt=1, skipped_in_data=1)
         self.assertEqual(len(data["boards"]), 19)
