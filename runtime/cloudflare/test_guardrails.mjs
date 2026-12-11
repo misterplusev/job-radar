@@ -1,7 +1,7 @@
 // Database circuit breaker and incident alert. Run: node --test runtime/cloudflare/
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MODULES, JobsScheduler, ALERT_AFTER_TICKS, ALERT_REMINDER_MS } from './worker.mjs';
+import { MODULES, dueSlot, JobsScheduler, ALERT_AFTER_TICKS, ALERT_REMINDER_MS } from './worker.mjs';
 
 const NOW = Date.parse('2026-11-11T06:40:00Z');
 function fixture(initial = { paused: false, modules: {} }, env = {}) {
@@ -91,7 +91,13 @@ test('one alert after 15 minutes of trouble, reminders every 6 hours, one recove
   up = true;
   const later = NOW + ALERT_REMINDER_MS + 3600000;
   const done = new Date(later).toISOString();
-  instance.github = async (path, body) => body ? null : { workflow_runs: [{ id: 1, display_title: 'x', status: 'completed', conclusion: 'success', updated_at: done }] };
+  instance.github = async (path, body) => {
+    if (body) return null;
+    const config = MODULES.find(m => path.includes(m.repo + '/actions/workflows/' + m.workflow + '/'));
+    assert.ok(config);
+    const label = config.prefix + ' ' + dueSlot(later, config.minute, config.everyHours, config.hourOffset);
+    return { workflow_runs: [{ id: 1, display_title: label, status: 'completed', conclusion: 'success', updated_at: done }] };
+  };
   instance.space = async (config, path, run = false) => run ? { started: true } : { scrape_running: true, current_slot: null, scheduler_slot: { slot: 'earlier', status: 'healthy', ended_at: done } };
   await instance.tick('alarm', later);
   assert.equal(calls.sent.length, 3);
