@@ -5,7 +5,7 @@ requested local JSON receipt. Never dispatches jobs, sends Discord, reads secret
 applies SQL, or launches agents/browsers. Owner: ABET jobs documentation.
 """
 import argparse,base64,json,re,shutil,subprocess,sys
-from datetime import datetime,timezone
+from datetime import datetime,timezone,timedelta
 from pathlib import Path
 from urllib.request import Request,urlopen
 from urllib.error import HTTPError
@@ -24,6 +24,27 @@ def public_json(url):
     except HTTPError as e:
         if e.code == 503:return json.load(e)
         raise
+
+def slot_warnings(scheduler, runs, now):
+    """Compare titles to due UTC slots. Manual and backup starts are not receipts."""
+    hours = scheduler.get('hours_utc')
+    if not hours:
+        return ['missing_scheduler_hours']
+    prefix = scheduler.get('run_name_prefix', 'job-radar') + ' '
+    grace = now - timedelta(minutes=30)
+    slots = sorted(grace.replace(hour=h, minute=scheduler['minute_utc'], second=0, microsecond=0)
+                   - timedelta(days=d) for d in range(3) for h in hours)
+    due = [s for s in slots if s <= grace][-2:]
+    warnings = []
+    for slot in due:
+        label = prefix + slot.strftime('%Y-%m-%dT%H:%M:00.000Z')
+        matches = [r for r in runs if r.get('display_title') == label]
+        if not matches:
+            warnings.append('missing_slot ' + label)
+        elif matches[0].get('conclusion') != 'success':
+            warnings.append('unhealthy_slot ' + label)
+    return warnings
+
 
 def inspect(registry,exe):
     report={'checked_at':datetime.now(timezone.utc).isoformat(),'read_only':True,'modules':[]}
@@ -48,13 +69,13 @@ def inspect(registry,exe):
                 runs=[x for x in runs if re.match('^'+re.escape(prefix)+r' \d{4}-\d{2}-\d{2}T',x.get('display_title',''))][:8]
                 r['scheduler']=m['scheduler']
             else:runs=runs[:8]
-            r['recent_scheduled_runs']=[{k:x.get(k) for k in ('id','created_at','updated_at','status','conclusion','html_url')} for x in runs]
+            r['recent_scheduled_runs']=[{k:x.get(k) for k in ('id','created_at','updated_at','status','conclusion','html_url','display_title')} for x in runs]
             dates=[datetime.fromisoformat(x['created_at'].replace('Z','+00:00')) for x in runs]
             r['observed_start_gaps_hours']=[round((a-b).total_seconds()/3600,2) for a,b in zip(dates,dates[1:])]
             if m['runtime']=='github-actions':
                 if not dates:r['warnings'].append('no_scheduled_run_evidence')
-                elif (datetime.now(timezone.utc)-dates[0]).total_seconds()>7200:r['warnings'].append('last_scheduled_start_over_two_hours_ago')
-                if any(x>2 for x in r['observed_start_gaps_hours']):r['warnings'].append('observed_gaps_exceed_hourly_configuration')
+                if cloud_scheduler:
+                    r['warnings'].extend(slot_warnings(m['scheduler'],runs,datetime.now(timezone.utc)))
         except Exception as e:r['warnings'].append(f'workflow_inspection_failed: {type(e).__name__}: {e}')
         if m.get('health'):
             try:

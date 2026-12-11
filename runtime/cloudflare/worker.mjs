@@ -1,5 +1,5 @@
 // Owner: ABET. Cloudflare owns dispatch for ALL FOUR job scrapers; GitHub Actions
-// and the Hugging Face Space only execute jobs. No scraper has a timer of its own.
+// executes all four collectors. No scraper has a timer of its own.
 // One serialized Durable Object alarm; no account cron slots or local processes.
 //
 // Cadence: each module runs every `everyHours` hours, on UTC hours where
@@ -37,12 +37,15 @@ const periodMs = module => (module.everyHours || 1) * 3600000;
 // The list comes from this module's production workflow. A new attempt must start
 // after the failed slot finished. Keep the original receipt and use only the
 // newest qualifying full run, so an intervening failure or running attempt stays visible.
+// Only an explicit recovery for this original slot can amend its status.
+// A normal workflow_dispatch with no slot cannot silence a production incident.
 function latestFollowup(runs, failed) {
   let latest;
   let newest = Date.parse(failed.updated_at);
   for (const run of runs) {
     const started = Date.parse(run.run_started_at || run.created_at);
-    if (run.id === failed.id || run.workflow_id !== failed.workflow_id || !run.workflow_id ||
+    if (run.display_title !== failed.display_title + ' recovery' ||
+        run.id === failed.id || run.workflow_id !== failed.workflow_id || !run.workflow_id ||
         run.head_branch !== 'master' || run.event !== 'workflow_dispatch' || !(started > newest)) continue;
     latest = run;
     newest = started;
@@ -135,21 +138,30 @@ export class JobsScheduler {
     const path = `repos/${config.deliver.repo}/actions/workflows/${config.deliver.workflow}`;
     try {
       if (record.delivery_dispatched_at) {
-        if (['success', 'failure', 'cancelled', 'timed_out'].includes(record.delivery_status)) {
-          // tickSpace clears record.error on every tick. A delivery that ended badly used to show as an
-          // error for one tick only, and the alert needs three, so it never fired (found 2026-11-19).
-          if (record.delivery_status !== 'success')
-            record.error = `Delivery run ${record.delivery_run_id} completed ${record.delivery_status}`;
-          return;
+        if (record.delivery_status === 'success') return;
+        const failed = ['failure', 'cancelled', 'timed_out', 'skipped', 'action_required', 'stale'].includes(record.delivery_status);
+        if (failed) {
+          record.error = `Delivery run ${record.delivery_run_id} completed ${record.delivery_status}`;
+          // Observe operator recovery on the same slot. Never issue a second dispatch.
+          if (record.delivery_checked_at && Date.parse(state.last_tick) - Date.parse(record.delivery_checked_at) < 900000) return;
         }
+        const scrapeError = failed && record.status !== 'success' ? `Run ${record.run_id} completed ${record.status}` : null;
+        record.delivery_checked_at = state.last_tick;
         const data = await this.github(`${path}/runs?branch=master&per_page=20`);
-        const match = data.workflow_runs.find(run => run.display_title === `${config.deliver.prefix} ${slot}`);
+        const match = data.workflow_runs.find(run =>
+          (!run.event || run.event === 'workflow_dispatch') && (!run.head_branch || run.head_branch === 'master') &&
+          run.display_title === `${config.deliver.prefix} ${slot}`);
         if (!match) {
           // A delivery that was started but never shows up must not wait for ever without a word.
           if (Date.parse(state.last_tick) - Date.parse(record.delivery_dispatched_at) > 15 * 60000)
             record.error = 'Delivery workflow was started but no matching run was found after 15 minutes';
           return;
         }
+        if (failed) {
+          record.previous_delivery_run_id ??= record.delivery_run_id;
+          record.error = scrapeError;
+        }
+        delete record.delivery_error;
         record.delivery_run_id = match.id;
         record.delivery_status = match.status === 'completed' ? match.conclusion : match.status;
         if (match.status === 'completed' && match.conclusion !== 'success')
@@ -312,8 +324,14 @@ export class JobsScheduler {
         const data = await this.github(`repos/${config.repo}/actions/workflows/${config.workflow}/runs?branch=master&per_page=30`);
         const runs = data.workflow_runs;
         const match = runs.find(run => run.display_title === `${config.prefix} ${slot}`);
-        const latestSuccess = runs.find(run => run.conclusion === 'success');
-        record.last_success = latestSuccess?.updated_at || null;
+        const latestSuccess = runs.find(run => {
+          if (run.conclusion !== 'success' || !run.display_title?.startsWith(config.prefix + ' ')) return false;
+          if ((run.event && run.event !== 'workflow_dispatch') || (run.head_branch && run.head_branch !== 'master')) return false;
+          const label = run.display_title.slice(config.prefix.length + 1);
+          const timestamp = Date.parse(label);
+          return Number.isFinite(timestamp) && timestamp <= now && slotFor(timestamp, config) === label;
+        });
+        record.last_success = latestSuccess?.updated_at || record.last_success || null;
         record.last_checked = state.last_tick;
         record.error = null;
         if (match) {
@@ -326,6 +344,7 @@ export class JobsScheduler {
             const later = latestFollowup(runs, match);
             if (later?.status === 'completed' && later.conclusion === 'success') {
               record.status = 'success';
+              record.last_success = later.updated_at;
               record.recovery = { run_id: later.id, run_url: later.html_url, completed_at: later.updated_at };
             } else {
               record.error = `Run ${match.id} completed ${match.conclusion}`;

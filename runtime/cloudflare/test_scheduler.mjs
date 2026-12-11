@@ -212,10 +212,12 @@ test('a later full recovery verifies a failed slot without erasing its first rec
   const failed = { id: 41, workflow_id: 123, head_branch: 'master', event: 'workflow_dispatch',
     display_title: 'job-radar ' + slot, status: 'completed', conclusion: 'failure', html_url: 'https://example/41',
     run_started_at: '2026-11-11T00:10:00Z', updated_at: '2026-11-11T00:13:00Z' };
-  const fixed = { ...failed, id: 42, display_title: 'job-radar manual-recovery',
+  const fixed = { ...failed, id: 42, display_title: failed.display_title + ' recovery',
     run_started_at: '2026-11-11T03:44:00Z', updated_at: '2026-11-11T03:47:00Z', conclusion: 'success', html_url: 'https://example/42' };
   const cases = [
     { newer: [fixed], recovered: true },
+    { newer: [{ ...fixed, display_title: 'job-radar manual-recovery' }] },
+    { newer: [{ ...fixed, display_title: 'job-radar 2026-11-10T12:09:00.000Z recovery' }] },
     { newer: [{ ...fixed, run_started_at: failed.run_started_at }] },
     { newer: [{ ...fixed, head_branch: 'dev' }] },
     { newer: [{ ...fixed, workflow_id: 456 }] },

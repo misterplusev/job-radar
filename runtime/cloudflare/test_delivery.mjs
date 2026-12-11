@@ -80,7 +80,7 @@ test('the delivery run result is recorded, and a failed delivery is reported as 
   assert.ok(instance.health(result, NOW + 600000).overdue.some(item => item.includes('Delivery run 77')));
   const lookups = calls.lookups;
   await instance.tick('alarm', NOW + 900000);
-  assert.equal(calls.lookups, lookups);                 // finished: no more polling
+  assert.equal(calls.lookups, lookups);                 // failed lookups are throttled
   assert.equal(calls.dispatch.length, 1);               // and never re-sent by the scheduler
 });
 
@@ -129,4 +129,23 @@ test('a failed scrape preserves its scrape error even after delivery succeeds', 
   await instance.tick('alarm', NOW + 300000);
   assert.equal(value().modules.sportsbook.delivery_status, 'success');
   assert.match(value().modules.sportsbook.error || '', /Run 500 completed failure/);
+});
+
+test('only same-slot delivery recovery clears the terminal failure and never sends again', async () => {
+  const { instance, calls, value } = fixture({ SPORTSBOOK_DELIVERY: 'on' });
+  await instance.tick('alarm', NOW);
+  const fail = { id: 77, status: 'completed', conclusion: 'failure', display_title: 'sportsbook-deliver ' + SLOT };
+  calls.runs = [fail];
+  await instance.tick('alarm', NOW + 300000);
+  calls.runs = [{ ...fail, id: 78, display_title: 'sportsbook-deliver manual', conclusion: 'success' }, fail];
+  await instance.tick('alarm', NOW + 1200000);
+  assert.equal(value().modules.sportsbook.delivery_status, 'failure');
+  calls.runs.unshift({ ...fail, id: 79, conclusion: 'success' });
+  await instance.tick('alarm', NOW + 2100000);
+  const r = value().modules.sportsbook;
+  assert.equal(r.delivery_status, 'success');
+  assert.equal(r.previous_delivery_run_id, 77);
+  assert.equal(r.delivery_run_id, 79);
+  assert.equal(r.error, null);
+  assert.equal(calls.dispatch.length, 1);
 });

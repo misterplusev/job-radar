@@ -1,6 +1,6 @@
 {
   "schema": "abet.job-scrapers.registry.v1",
-  "verified_date": "2026-11-11",
+  "verified_date": "2026-12-11",
   "shared_database_project": "alxgteasytezekyunyjk",
   "modules": [
     {
@@ -26,11 +26,19 @@
         "minute_utc": 9,
         "heartbeat_minutes": 5,
         "source_repo": "misterplusev/job-radar",
-        "source_path": "runtime/cloudflare/worker.mjs"
+        "source_path": "runtime/cloudflare/worker.mjs",
+        "hours_utc": [
+          0,
+          12
+        ],
+        "every_hours": 12,
+        "health_url": "https://abet-jobs-scheduler.abetscrape.workers.dev/health",
+        "run_name_prefix": "job-radar"
       },
       "health": "https://abet-jobs-scheduler.abetscrape.workers.dev/health",
       "notifications_table": "robotics_job_notifications",
-      "manifest_artifact": "job-radar-receipt"
+      "manifest_artifact": "job-radar-receipt",
+      "observed_crons": []
     },
     {
       "id": "tech",
@@ -55,56 +63,59 @@
         "minute_utc": 37,
         "heartbeat_minutes": 5,
         "source_repo": "misterplusev/job-radar",
-        "source_path": "runtime/cloudflare/worker.mjs"
+        "source_path": "runtime/cloudflare/worker.mjs",
+        "hours_utc": [
+          9,
+          21
+        ],
+        "every_hours": 12,
+        "health_url": "https://abet-jobs-scheduler.abetscrape.workers.dev/health",
+        "run_name_prefix": "job-radar"
       },
       "health": "https://abet-jobs-scheduler.abetscrape.workers.dev/health",
       "notifications_table": "tech_job_notifications",
-      "manifest_artifact": "job-radar-receipt"
+      "manifest_artifact": "job-radar-receipt",
+      "observed_crons": []
     },
     {
       "id": "sportsbook",
-      "repo": "misterplusev/sportsbook-jobs-dashboard",
-      "branch": "prod/sportsbook-jobs",
-      "workflow": "scrape.yml",
-      "expected_workflow_state": "disabled_manually",
+      "repo": "misterplusev/job-radar",
+      "branch": "master",
+      "workflow": "sportsbook-scrape.yml",
+      "expected_workflow_state": "active",
       "expected_crons": [],
-      "runtime": "huggingface-space",
-      "space": "abetco/sportsbook-jobs",
-      "space_branch": "main",
-      "entrypoint": "launcher.py -> scripts/scrape.py",
-      "registry": "scripts/providers/__init__.py",
-      "schedule": {
-        "timezone": "America/New_York",
-        "weekday_hours_et": [
-          6,
-          8,
-          10,
-          12,
-          14,
-          16,
-          18,
-          20
-        ],
-        "weekend_hours_et": [
-          6,
-          8,
-          10,
-          12,
-          14,
-          16,
-          18,
-          20
-        ]
-      },
-      "health": "https://abet-jobs-watchdog.abetco.workers.dev/jobs-health",
+      "runtime": "github-actions",
+      "entrypoint": "python -u sportsbook/scripts/scrape.py",
+      "registry": "sportsbook/scripts/providers/__init__.py",
+      "health": "https://abet-jobs-scheduler.abetscrape.workers.dev/health",
       "jobs_table": "jobs",
       "runs_table": "job_scrape_runs",
       "applications_table": "applications",
-      "webhook_secret": "DISCORD_WEBHOOK_JOBS",
+      "webhook_secret": "DISCORD_WEBHOOK_SPORTSBOOK",
       "board": "https://sportsbook-jobs-dashboard.vercel.app",
-      "local_checkout": "D:/abet/sportsbook-jobs-runtime",
-      "local_checkout_note": "Historical fix/oct05-runtime checkout; production branch and deployed Space take precedence.",
-      "dashboard_url": "https://abet-dashboard.vercel.app/?section=jobs&tab=jobs-browser"
+      "local_checkout": "D:/abet/job-radar",
+      "local_checkout_note": "Verify the master revision before use. The former Space checkout is historical.",
+      "dashboard_url": "https://abet-dashboard.vercel.app/?section=jobs&tab=jobs-browser",
+      "observed_crons": [],
+      "freshness_watchdog_url": "https://abet-jobs-watchdog.abetco.workers.dev/jobs-health",
+      "notifications_table": "sportsbook_job_notifications",
+      "delivery_workflow": "sportsbook-deliver.yml",
+      "scheduler": {
+        "type": "cloudflare-durable-object-alarm",
+        "worker": "abet-jobs-scheduler",
+        "minute_utc": 0,
+        "heartbeat_minutes": 5,
+        "source_repo": "misterplusev/job-radar",
+        "source_path": "runtime/cloudflare/worker.mjs",
+        "run_name_prefix": "sportsbook-scrape",
+        "hours_utc": [
+          11,
+          23
+        ],
+        "every_hours": 12,
+        "health_url": "https://abet-jobs-scheduler.abetscrape.workers.dev/health"
+      },
+      "manifest_artifact": "sportsbook-scrape-manifest-<run_id>"
     },
     {
       "id": "sports_teams",
@@ -135,9 +146,15 @@
         "source_repo": "misterplusev/job-radar",
         "source_path": "runtime/cloudflare/worker.mjs",
         "health_url": "https://abet-jobs-scheduler.abetscrape.workers.dev/health",
-        "run_name_prefix": "sports-teams"
+        "run_name_prefix": "sports-teams",
+        "hours_utc": [
+          10,
+          22
+        ],
+        "every_hours": 12
       },
-      "manifest_artifact": "sports-teams-scrape-receipt"
+      "manifest_artifact": "sports-teams-scrape-receipt",
+      "observed_crons": []
     }
   ],
   "dashboard": {
@@ -151,5 +168,6 @@
       "src/widgets/IndustryJobsWidget.jsx"
     ],
     "project_id": "prj_akr4Q0Dq7t8Pnuf6JpkO5BAZry8z"
-  }
+  },
+  "verification_scope": "Observed production routes, slots and receipt evidence. Refer to REVIEW_20261211.md for gaps. expected_crons is policy."
 }
