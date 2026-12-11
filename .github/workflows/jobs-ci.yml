@@ -1,0 +1,37 @@
+name: Jobs regression checks
+on:
+  push:
+    branches: [master, 'fix/jobs-*']
+  pull_request:
+    branches: [master]
+permissions:
+  contents: read
+concurrency:
+  group: jobs-ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - name: Shared regression tests
+        run: python -m unittest discover -s tests -v
+      - name: Scheduler regression tests
+        if: ${{ !cancelled() && hashFiles('runtime/cloudflare/worker.mjs') != '' }}
+        run: node --test runtime/cloudflare/test_*.mjs
+      - name: Team board regression tests
+        if: ${{ !cancelled() && hashFiles('sports_teams/requirements.txt') != '' }}
+        working-directory: sports_teams
+        run: |
+          pip install -r requirements.txt
+          python -m unittest discover -p 'test_*.py'
+      - name: Sportsbook syntax
+        if: ${{ !cancelled() && hashFiles('sportsbook/scripts/scrape.py') != '' }}
+        run: python -m compileall -q sportsbook/scripts
