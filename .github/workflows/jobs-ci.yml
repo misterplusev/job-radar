@@ -38,15 +38,3 @@ jobs:
           pip install -r sportsbook/scripts/requirements.txt
           python -m compileall -q sportsbook/scripts
           PYTHONPATH=sportsbook/scripts python -m unittest discover -s sportsbook/tests -v
-      - name: Verify affected team feeds on this candidate with no publishing
-        working-directory: sports_teams
-        run: |
-          python -u - <<'PY'
-          import json,live_refresh as live
-          from pathlib import Path
-          live.SOURCE_SECONDS=35
-          for source in json.loads(Path("sources.json").read_text()):
-              if source["kind"]!="adp":continue
-              result=live.fetch_source(source)
-              print("ADP result",source["team"],result["status"],len(result["rows"]),str(result.get("error") or "")[:32])
-          PY

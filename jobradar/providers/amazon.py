@@ -39,13 +39,23 @@ class AmazonProvider(Provider):
 
     def fetch(self, run_id: str) -> List[Job]:
         jobs: List[Job] = []
+        from ..observations import PartialBoard
         seen = set()
+        links = set()
+        advertised = None
+        unstable = False
         for query in [self.slug]:
             offset = 0
             for _page in range(100):
                 data = http_get(API.format(offset=offset, query=query.replace(" ", "%20"))).json()
                 if not isinstance(data, dict) or not isinstance(data.get("jobs"), list) or "hits" not in data:
                     raise ValueError("Amazon returned an invalid result page")
+                hits = int(data["hits"])
+                if hits < 0:
+                    raise ValueError("Negative Amazon total")
+                if advertised is None:
+                    advertised = hits
+                unstable |= advertised != hits
                 batch = data.get("jobs") or []
                 if not batch:
                     if offset < int(data["hits"]):
@@ -56,9 +66,11 @@ class AmazonProvider(Provider):
                     path = j.get("job_path") or ""
                     url = f"https://www.amazon.jobs{path}" if path.startswith("/") else (path or "")
                     key = jid or url
-                    if not key or key in seen or not url:
+                    if not key or key in seen or not url or url in links:
+                        unstable = True
                         continue
                     seen.add(key)
+                    links.add(url)
                     title = clean_ws(j.get("title") or "")
                     if not title:
                         continue
@@ -87,4 +99,6 @@ class AmazonProvider(Provider):
                 time.sleep(0.4)
             else:
                 raise RuntimeError("Amazon pagination safety limit reached; incomplete observation")
+        if unstable or advertised != len(jobs):
+            raise PartialBoard(jobs, [], max(1, abs(advertised - len(jobs))))
         return jobs

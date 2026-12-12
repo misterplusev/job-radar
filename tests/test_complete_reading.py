@@ -39,6 +39,14 @@ class CompleteReading(unittest.TestCase):
         with mock.patch.object(greenhouse, "http_get", return_value=Reply(payload)):
             self.assertEqual(len(greenhouse.GreenhouseProvider("x").fetch("run")), 2)
 
+    def test_amazon_duplicate_identity_keeps_valid_rows_and_blocks_closures(self):
+        from jobradar.observations import PartialBoard
+        row = {"job_id":"4","job_path":"/jobs/4","title":"Support"}
+        with mock.patch.object(amazon, "http_get", return_value=Reply({"hits":2,"jobs":[row,row]})):
+            with self.assertRaises(PartialBoard) as receipt:
+                amazon.AmazonProvider("autonomy").fetch("test")
+        self.assertEqual(len(receipt.exception.jobs),1)
+
     def test_amazon_short_page_does_not_skip_rows(self):
         rows = [{"job_id": str(n), "job_path": f"/en/jobs/{n}", "title": f"Robotics role {n}"} for n in range(120)]
 

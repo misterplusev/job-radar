@@ -101,8 +101,6 @@ def _ingest_supabase() -> int:
                     receipt["detail_note"] = (f"{len(retained)} exact same-source stored titles retained; "
                                               f"{unresolved} unresolved records")
                 all_jobs.extend(jobs)
-                if not jobs and not unresolved:
-                    empty_providers.append((provider.source, provider.provider_slug))
                 if unresolved:
                     failures.append(label)
                     receipt["error"] = receipt["detail_note"]
@@ -123,14 +121,19 @@ def _ingest_supabase() -> int:
                 failures.append(f"telemetry:{label}")
                 receipt["telemetry_error"] = type(exc).__name__
             else:
-                if receipt["complete"] and receipt["job_count"] and provider.source != "amazon":
-                    verified_sources.add((provider.source, provider.provider_slug))
+                if receipt["complete"]:
+                    identity = (provider.source, provider.provider_slug)
+                    if not receipt["job_count"]:
+                        empty_providers.append(identity)
+                    verified_sources.add(identity)
             save()
         manifest["collected_jobs"] = len(all_jobs)
         if not all_jobs and failures:
             raise RuntimeError("No jobs collected and at least one provider failed")
         manifest["publish"] = publish.publish(all_jobs, allow_deactivate=not failures,
-                                             empty_providers=empty_providers, verified_sources=verified_sources)
+                                             empty_providers=empty_providers, verified_sources=verified_sources,
+                                             amazon_sources={(p.source,p.provider_slug) for p in providers
+                                                             if p.source == "amazon"})
         if failures:
             manifest["status"] = "degraded"
             raise RuntimeError(f"Partial scrape: {len(failures)} failures: " + ", ".join(failures))
