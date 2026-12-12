@@ -38,3 +38,31 @@ jobs:
           pip install -r sportsbook/scripts/requirements.txt
           python -m compileall -q sportsbook/scripts
           PYTHONPATH=sportsbook/scripts python -m unittest discover -s sportsbook/tests -v
+
+      - name: Verify employer response shapes without credentials
+        if: github.ref == 'refs/heads/fix/jobs-integrity-20261211'
+        run: |
+          python - <<'PY'
+          import requests,re,json,sys
+          from bs4 import BeautifulSoup
+          from urllib.parse import urlsplit,parse_qs
+          from concurrent.futures import ThreadPoolExecutor
+          data=requests.get("https://misterplusev.github.io/job-radar/team_jobs.json",timeout=25).json()
+          print("Board",list(data)[:12] if isinstance(data,dict) else len(data))
+          rows=data["jobs"] if isinstance(data,dict) else data
+          print('keys',list(rows[0])[:26])
+
+          for j in rows:
+           if j.get("platform") not in ("aeg_kings","applicantpro") or j.get("description"):continue
+           try:
+            r=requests.get(j["url"],timeout=15,allow_redirects=False)
+            print("DIAG",j['title'],r.status_code,urlsplit(r.headers.get('Location','')).path[:65])
+            if r.status_code!=200:continue
+            soup=BeautifulSoup(r.content,'html.parser')
+            for node in soup.select('script[type="application/ld+json"]'):
+             data=json.loads(node.get_text())
+             for o in data.get('@graph',[data]):
+              print('FIELDS',o.get('@type'),o.get('title'),len(str(o.get("description",""))),str(o.get("identifier",""))[:85])
+           except Exception as e:print('DIAG',type(e).__name__)
+          print('DIAG blanks',[(j.get('platform'),j.get('title','')[:49]) for j in rows if len((j.get('description') or '').strip()) in range(1,80)][:3])
+          PY
