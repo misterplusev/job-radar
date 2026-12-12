@@ -48,6 +48,13 @@ class LeverProvider(Provider):
             if self.content:
                 desc = clean_ws(p.get("descriptionPlain") or p.get("description"))
                 raw = p.get("description") or ""
+                if not desc:
+                    # Some employers put the entire posting under lists or additional.
+                    from bs4 import BeautifulSoup
+                    sections = [str(section.get(field) or "") for section in (p.get("lists") or [])
+                                if isinstance(section, dict) for field in ("text", "content")]
+                    sections.append(p.get("additionalPlain") or p.get("additional") or "")
+                    desc = clean_ws(BeautifulSoup(" ".join(sections), "html.parser").get_text(" ", strip=True))
             else:
                 desc, raw = "", ""
             jobs.append(Job(company=company, title=title, url=url, location=loc or None,

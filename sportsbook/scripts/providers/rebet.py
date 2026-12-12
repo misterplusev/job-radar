@@ -87,6 +87,54 @@ def parse_board(page: str) -> List[Job]:
     return list(jobs.values())
 
 
+def description_from_posting(html, title):
+    soup = BeautifulSoup(html, "html.parser")
+    norm = lambda text: re.sub(r"[^a-z0-9]+", "", text.casefold())
+    body = soup.get_text(" ", strip=True)
+    if "rebet" not in body.casefold() or norm(title) not in norm(body):
+        return ""
+    for node in soup.select('h2, h3, h4, [role=heading]'):
+        if node.get_text(" ", strip=True).casefold() not in ("description", "job description"):
+            continue
+        parts = []
+        for element in node.find_all_next(string=True):
+            if element.parent.name in ("script","style") or node in element.parents:
+                continue
+            text = clean_ws(str(element))
+            if text.casefold() in ("apply", "apply now", "salary", "your privacy choices"):
+                break
+            if text:
+                parts.append(text)
+        text = " ".join(parts)
+        if 80 <= len(text) <= 50000:
+            return text
+    return ""
+
+
+def add_descriptions(jobs, fetch):
+    # The accepted board remains authoritative even if a detail is unavailable.
+    for job in jobs:
+        job.detail_unavailable = True
+    start = time.monotonic()
+    for job in jobs[:10]:
+        if time.monotonic() - start > 40:
+            break
+        try:
+            status, final_url, html = fetch(job.url)
+            if status in (403, 429) or _page_is_challenge(html):
+                break
+            if status != 200 or final_url.rstrip("/") != job.url:
+                continue
+            text = description_from_posting(html, job.title)
+            if text:
+                job.description = job.description_clean = text
+                job.detail_unavailable = False
+        except Exception as exc:
+            print("[Rebet] detail unavailable",type(exc).__name__)
+    print("[Rebet] verified descriptions", sum(bool(j.description) for j in jobs), "of",len(jobs))
+    return jobs
+
+
 def _page_is_challenge(page: str) -> bool:
     return "Just a moment" in page or "challenges.cloudflare.com" in page
 
@@ -124,7 +172,7 @@ _RELAY_LAST_ERROR = ""
 _REFUSALS: list = []
 
 
-def _fetch_via_browser() -> Optional[str]:
+def _fetch_via_browser() -> Optional[List[Job]]:
     """Lane 2: real Chromium via Playwright, with a persistent profile.
 
     The Space's Docker image already contains Chromium (DraftKings/Caesars use
@@ -174,7 +222,11 @@ def _fetch_via_browser() -> Optional[str]:
                 html = page.content()
                 if not _page_is_challenge(html) and "/postings/" in html:
                     print(f"[Rebet] browser received HTML, awaiting validation on attempt {attempt}/2")
-                    return html
+                    jobs = parse_board(html)
+                    def fetch(link):
+                        reply = page.goto(link, wait_until="domcontentloaded", timeout=10000)
+                        return reply.status, page.url, page.content()
+                    return add_descriptions(jobs, fetch)
                 print(f"[Rebet] browser lane attempt {attempt}/2 blocked")
                 if _page_is_challenge(html):
                     _REFUSALS.append("browser saw the challenge page")
@@ -285,4 +337,9 @@ class RebetProvider:
                 f"({_RELAY_LAST_ERROR}) - see [Rebet] log lines above: " + BOARD_URL
             )
 
-        return parse_board(page)
+        if isinstance(page, list):
+            return page
+        def fetch(link):
+            reply = session().get(link, timeout=10, allow_redirects=False)
+            return reply.status_code, reply.url, reply.text
+        return add_descriptions(parse_board(page), fetch)

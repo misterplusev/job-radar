@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from typing import List
+from bs4 import BeautifulSoup
 
 from lib.http import session
 from lib.text import clean_ws, norm
@@ -47,17 +48,21 @@ class BallysProvider:
                         "Content-Type": "application/json",
                     },
                     json={
-                        "params": f"hitsPerPage={hits_per_page}&page={page}&attributesToRetrieve=business_unit,title,display_location,jd_url,team,contract_type,remote_type,country,country_code,display_salary,objectID&attributesToSnippet=description:50",
+                        "params": f"hitsPerPage={hits_per_page}&page={page}&attributesToRetrieve=business_unit,title,display_location,jd_url,team,contract_type,remote_type,country,country_code,display_salary,objectID,description",
                     },
                     timeout=60,
                 )
                 response.raise_for_status()
                 data = response.json()
-                hits = data.get("hits") or []
-                nb_pages = data.get("nbPages", 1)
-
-                if not hits:
-                    break
+                hits = data.get("hits")
+                nb_pages = data.get("nbPages")
+                if (not isinstance(hits, list) or type(nb_pages) is not int or nb_pages < 1 or
+                        data.get("page") != page or not hits or nb_pages > 100):
+                    raise ValueError("Incomplete Bally's search response")
+                if page == 0:
+                    expected_pages, seen = nb_pages, set()
+                if nb_pages != expected_pages:
+                    raise ValueError("Bally's page count changed")
 
                 for hit in hits:
                     business_unit = hit.get("business_unit") or ""
@@ -69,8 +74,9 @@ class BallysProvider:
                         continue
 
                     jd_url = hit.get("jd_url") or ""
-                    if not jd_url:
-                        continue
+                    if not jd_url.startswith("/job/") or not title.strip() or jd_url in seen:
+                        raise ValueError("Unverified Bally's posting identity")
+                    seen.add(jd_url)
 
                     full_url = f"https://careers.ballys.com{jd_url}"
                     location = hit.get("display_location") or ""
@@ -84,14 +90,16 @@ class BallysProvider:
                         parts.append(contract_type)
                     full_location = " | ".join(parts) if parts else None
 
+                    text = clean_ws(BeautifulSoup(hit.get("description") or "", "html.parser").get_text(" ", strip=True))
                     jobs.append(Job(
                         company=self.company,
                         title=title,
                         url=full_url,
                         location=full_location,
                         description_raw="",
-                        description_clean="",
-                        description="",
+                        description_clean=text,
+                        description=text,
+                        detail_unavailable=not bool(text),
                         posted_at=None,
                         is_active=True,
                     ))
