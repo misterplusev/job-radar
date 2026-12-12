@@ -51,10 +51,22 @@ jobs:
           s=BeautifulSoup(r.content,'html.parser')
           jobs=s.select('a[href*="/job/"]')
 
-
-          a=s.select_one('script[src*="19-layout.js"]')
-          page=requests.get(requests.compat.urljoin(u,a["src"]),timeout=15).text
-          for match in list(re.finditer(r'function FilteredPagination|\.Careers-listing|\.Careers-pagination',page))[:3]:
-           print("FIELDS",re.sub(r'\s+',' ',page[match.start()-590:match.start()+500]).replace('nonce','[redacted]')[:1100])
-          print('DIAG paging',str(s.select_one('[data-paged]').parent.parent)[:580].replace("\n"," "))
+          import time
+          params=dict(searchTerm='',location='',timeType='',jobType='',jobFamily='')
+          print("FIELDS",str(s.select_one(".Careers-pagination"))[:760].replace("\n"," "))
+          print("DIAG",[(t.get("id"),[(x.get('value'),x.has_attr("selected")) for x in t.select("option")[:4]]) for t in s.select('.Careers select')])
+          seen=set()
+          for action,n in [('filteringPagination',1)]+[('filteringCareers',i) for i in range(1,7)]:
+           time.sleep(.8)
+           r=requests.post('https://bostondynamics.com/wp-admin/admin-ajax.php', data=dict(params,action=action,paged=n),allow_redirects=False,timeout=16)
+           p=BeautifulSoup(r.content,'html.parser')
+           print("DIAG",action,n,r.status_code,len(r.content))
+           if r.status_code!=200:break
+           if action=='filteringPagination':
+            print("FIELDS",p.get_text(' ',strip=True)[:130],str(p)[:530].replace('\n',' '));continue
+           links=[a.get("href") for a in p.select("a.Careers-title")]
+           print("FIELDS",n,len(links),len(p.select('li')),len(seen.intersection(links)),len(set(links).intersection(a["href"] for a in jobs)),len(set(links)),len(p.get_text(strip=True)))
+           seen.update(links)
+           if len(links) < 20:break
+          print("FIELDS total",len(seen))
           PY
