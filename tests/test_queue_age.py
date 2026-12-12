@@ -46,3 +46,20 @@ class QueueProof(unittest.TestCase):
         rows[0] = dict(rows[0], provider="new:board", job_count=22)
         self.assertEqual(window(cfg, NOW, lambda *a: (2, rows))["warnings"], [])
         self.assertIn("stale_or_mixed_provider_window", window(cfg, NOW+timedelta(hours=14), lambda *a:(2, rows))["warnings"])
+
+    def test_completion_audit_cannot_dispatch_or_publish(self):
+        workflows = DOCS.parents[1] / ".github/workflows"
+        audit = (workflows / "jobs-audit.yml").read_text()
+        owner = (workflows / "pipeline.yml").read_text().splitlines()[0].split(": ",1)[1]
+        self.assertIn("workflows: [" + owner + "]", audit)
+        self.assertIn("types: [completed]", audit)
+        self.assertIn("branches: [master]", audit)
+        self.assertIn("head_repository.full_name == github.repository", audit)
+        for unwanted in ("DISCORD_", "actions: write", "contents: write", "download-artifact", "cron:", "run.py ingest"):
+            self.assertNotIn(unwanted, audit)
+
+    def test_summary_never_shows_unknown_data_as_zero(self):
+        render = runpy.run_path(str(DOCS / "summarize_audit.py"))["summary"]
+        feeds = ("robotics", "tech", "sports_teams", "sportsbook")
+        text = render({"modules":[dict(id=f, warnings=[]) for f in feeds]}, {f:{} for f in feeds})
+        self.assertEqual(text.count("unknown"), 16)
