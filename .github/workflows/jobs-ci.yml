@@ -38,3 +38,44 @@ jobs:
           pip install -r sportsbook/scripts/requirements.txt
           python -m compileall -q sportsbook/scripts
           PYTHONPATH=sportsbook/scripts python -m unittest discover -s sportsbook/tests -v
+
+      - name: Verify employer response shapes without credentials
+        if: github.ref == 'refs/heads/fix/jobs-integrity-20261211'
+        run: |
+          python - <<'PY'
+          import requests,re,json,sys
+          from bs4 import BeautifulSoup
+          from urllib.parse import urlsplit,parse_qs
+          from concurrent.futures import ThreadPoolExecutor
+          data=requests.get("https://misterplusev.github.io/job-radar/team_jobs.json",timeout=25).json()
+          print("Board",list(data)[:12] if isinstance(data,dict) else len(data))
+          rows=data["jobs"] if isinstance(data,dict) else data
+          print('keys',list(rows[0])[:26])
+
+          for k in ['aeg_kings','tnse','jazzhr','icims','paylocity','jobvite','successfactors','bamboohr','paycor']:
+           try:
+            job=next(j for j in rows if j.get("platform")==k)
+            u=job['url']
+            if k=="bamboohr":u+="/detail"
+            if k=="icims":u+='?in_iframe=1'
+            r=requests.get(u,timeout=12,allow_redirects=False,headers={'User-Agent':'ABET-TeamsJobs/1.0 (+https://misterplusev.github.io/job-radar/)', 'Accept':'text/html,application/xhtml+xml'})
+            soup=BeautifulSoup(r.content,'html.parser')
+            print("DIAG",k,r.status_code,urlsplit(r.headers.get("location","")).netloc,urlsplit(r.headers.get("location","")).path[:100],len(soup.get_text(strip=True)),job['title'][:100])
+            if r.status_code!=200:continue
+            if k=='bamboohr':
+             obj=r.json()['result']['jobOpening']
+             print('FIELDS',k,obj.get('jobOpeningShareUrl','').split('?')[0],obj.get('jobOpeningName'))
+             continue
+            if k=='aeg_kings':
+             print("FIELDS",k,[str(x)[:210] for x in soup.select('h1,h2,iframe')][:6],[(m.group()[:110]) for m in re.finditer('(?:gh_jid|greenhouse|job_id|jobId|KINGS)[^<>\n]{0,56}',r.text,re.I)][:14])
+             page=requests.get('https://aegworldwide.com/careers/jobs',timeout=12)
+             print("FIELDS",k,[str(x)[:520].replace('\n','') for x in BeautifulSoup(page.content,'html.parser').find_all('a',href=re.compile('/careers/jobs/KINGS'))][:1])
+            nodes=[(t.name,t.get("id","")," ".join(t.get("class",[]))[:56],len(t.get_text(strip=True))) for t in soup.find_all(['td','div','section','article','main']) if len(t.get_text(strip=True))>330 and (t.get('id') or t.get('class'))]
+            print('FIELDS',k,'ld',len(soup.select("script[type='application/ld+json']")), 'body',len(soup.get_text(strip=True)), 'nodes',nodes[-4:])
+           except Exception as e:print("DIAG",k,type(e).__name__)
+          r=requests.get("https://api.ashbyhq.com/posting-api/job-board/shield?includeCompensation=true",timeout=20)
+          print('DIAG shield',r.status_code)
+          for j in r.json()['jobs']:
+           if '7d80a9f6' in j['jobUrl']:
+            print('FIELDS shield',j['title'],{k:len(str(v or '')) for k,v in j.items() if 'description' in k.lower()})
+          PY
