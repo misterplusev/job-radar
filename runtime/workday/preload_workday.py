@@ -1,5 +1,6 @@
-"""Download one verified release asset with this hosted runner's read-only GitHub token."""
+"""Select fresh boards across up to three digest-verified releases with this hosted runner's read-only GitHub token."""
 from datetime import datetime,timezone
+import gzip
 import hashlib
 import json,os,re,sys
 from pathlib import Path
@@ -9,6 +10,47 @@ ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT))
 from jobradar.workday_snapshot import RELEASE_URL, _unpack
 
+def compose(assets, download, now, catalog):
+    """Keep a board intact. Never union jobs within a board or move its timestamp."""
+    known = {"/".join(r[k] for k in ("host", "tenant", "site")): r["id"] for r in catalog}
+    order = lambda a: tuple(map(int, re.findall(r"\d+", a["name"])))
+    selected, latest = {}, None
+    for asset in sorted(assets, key=order, reverse=True)[:3]:
+        timestamp = order(asset)[0]
+        if now.timestamp() - timestamp > 10801:
+            break
+        try:
+            raw = download(asset)
+            if len(raw) != asset["size"] or asset.get("digest") != "sha256:" + hashlib.sha256(raw).hexdigest():
+                raise ValueError("unverified release")
+            bundle = _unpack(raw)
+            at = datetime.fromisoformat(bundle["observed_at"])
+            if not at.tzinfo or int(at.timestamp()) != timestamp or not -60 <= (now-at).total_seconds() <= 10800:
+                raise ValueError("expired or mismatched release timestamp")
+            boards = bundle["boards"]
+            if (bundle["schema"] != 1 or not isinstance(boards,dict) or not boards or set(boards)-set(known)
+                or set(bundle.get("missing_sources", [])) != {known[k] for k in known.keys()-boards.keys()}
+                or not all(isinstance(v,dict) for v in boards.values())):
+                raise ValueError("invalid coverage")
+        except (KeyError, AttributeError, TypeError, ValueError, EOFError, OSError, requests.RequestException) as exc:
+            print(f"::warning::Workday asset {asset['id']} ignored ({type(exc).__name__})")
+            continue
+        if latest is None:
+            latest = at
+        added = 0
+        for key, board in boards.items():
+            if key not in selected:
+                selected[key] = dict(board, observed_at=at.isoformat())
+                added += 1
+        print(f"Verified Workday asset {asset['id']}, added {added} boards observed {at.isoformat()}")
+        if len(selected) == len(known):
+            break
+    if not selected:
+        return None
+    missing = sorted(known[k] for k in known.keys()-selected.keys())
+    return dict(schema=1, observed_at=latest.isoformat(), boards=selected, missing_sources=missing)
+
+
 def main():
     assert os.environ.get("GITHUB_ACTIONS")=="true"
     token=os.environ["GH_TOKEN"]
@@ -17,26 +59,25 @@ def main():
     reply.raise_for_status()
     assets=[a for a in reply.json()["assets"] if a.get("state")=="uploaded" and
             re.fullmatch(r"listings-[0-9]+-[0-9]+\.json\.gz",a["name"]) and 0<a["size"]<=3000000]
-    asset=max(assets,key=lambda a:tuple(map(int,re.findall(r"\d+",a["name"]))))
-    endpoint=f'https://api.github.com/repos/misterplusev/job-radar/releases/assets/{int(asset["id"])}'
-    # requests strips Authorization when following an off-host redirect.
-    data=requests.get(endpoint,headers={**headers,"Accept":"application/octet-stream"},timeout=(5,30))
-    data.raise_for_status()
-    raw=data.content
-    assert len(raw)==asset["size"] and asset.get("digest")=="sha256:"+hashlib.sha256(raw).hexdigest()
-    bundle=_unpack(raw);at=datetime.fromisoformat(bundle["observed_at"])
-    age=(datetime.now(timezone.utc)-at).total_seconds()
-    if age < -60 or age >10800:
-        print(f"Latest verified catalog is {age/3600:.1f} hours old; direct collection will run.")
-        if os.environ.get("REQUIRE_FRESH_WORKDAY")=="1":raise ValueError("expected fresh snapshot")
+    def download(asset):
+        endpoint=f'https://api.github.com/repos/misterplusev/job-radar/releases/assets/{int(asset["id"])}'
+        data=requests.get(endpoint,headers={**headers,"Accept":"application/octet-stream"},timeout=(5,30))
+        data.raise_for_status()
+        return data.content
+    catalog=json.loads(Path(__file__).with_name("catalog.json").read_text(encoding="utf-8"))
+    if len(catalog) != 19: raise ValueError("unexpected catalog size")
+    bundle=compose(assets, download, datetime.now(timezone.utc), catalog)
+    if bundle is None:
+        print("No fresh verified boards. Direct collection will run.")
+        if os.environ.get("REQUIRE_FRESH_WORKDAY")=="1": raise ValueError("expected fresh snapshot")
         return
-    assert bundle["schema"]==1 and 0<len(bundle["boards"])<=19
-    missing=bundle.get("missing_sources",[])
-    assert isinstance(missing,list) and len(bundle["boards"])+len(set(missing))==19
+    missing=bundle["missing_sources"]
     if missing:
         print(f"::warning::Incomplete coverage. Missing Workday boards: {missing}")
+    raw=gzip.compress(json.dumps(bundle, separators=(",",":")).encode())
+    _unpack(raw)
     path=Path(os.environ["RUNNER_TEMP"])/"verified-workday-catalog.json.gz"
     tmp=path.with_suffix(".tmp");tmp.write_bytes(raw);tmp.replace(path)
     with open(os.environ["GITHUB_ENV"],"a",encoding="utf-8") as out:print("WORKDAY_LISTINGS_FILE="+str(path),file=out)
-    print(f'Verified Workday asset {asset["id"]}, {len(bundle["boards"])} boards, observed {at.isoformat()}, {len(raw)} bytes')
+    print(f'Workday coverage {len(bundle["boards"])}/{len(catalog)}')
 if __name__=="__main__":main()

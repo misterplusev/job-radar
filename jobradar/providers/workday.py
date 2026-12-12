@@ -10,6 +10,7 @@ list-only fields are used: title, location, url (no descriptions).
 """
 import re
 import requests
+from urllib.parse import unquote
 import sys
 import time
 from datetime import datetime, timedelta, timezone
@@ -72,6 +73,14 @@ def _fetch_page(url, payload, client=None):
     return client.request("POST", url, headers=_HEADERS, json=payload).json()
 
 
+def valid_path(path):
+    if not isinstance(path,str) or not path.startswith("/job/") or not path[5:].strip():
+        return False
+    decoded = unquote(path)
+    return not any(x in decoded for x in ("\\", "?", "#", "//", "\r", "\n", "\x00")) and not any(
+        piece in (".","..") for piece in decoded.split("/"))
+
+
 class WorkdayProvider(Provider):
     source = "workday"
 
@@ -108,23 +117,27 @@ class WorkdayProvider(Provider):
                 raise ValueError("Workday returned an invalid result page")
             # Workday commonly returns total=0 on every page after page one.
             # Retain the initial advertised total instead of ending at page two.
+            total = data["total"]
+            if type(total) is not int or not 0 <= total <= 1000:
+                raise ValueError("Invalid Workday advertised count")
             if expected_total is None:
-                expected_total = int(data["total"])
-            else:
-                expected_total = max(expected_total, int(data["total"]))
-            fresh = [jp for jp in (data.get("jobPostings") or [])
-                     if jp.get("externalPath") not in seen]
+                expected_total = total
+            elif total not in (0, expected_total):
+                raise ValueError("Workday count changed during pagination")
+            fresh = data["jobPostings"]
             if not fresh:
                 if offset < expected_total:
                     raise ValueError("Workday pagination ended before the advertised total")
                 break
             for jp in fresh:
-                title = clean_ws(jp.get("title"))
-                external = (jp.get("externalPath") or "").strip()
-                if not title or not external:
-                    raise ValueError("Workday posting missing title or URL")
+                if not isinstance(jp,dict) or not isinstance(jp.get("title"), str):
+                    raise ValueError("Missing Workday title")
+                title = clean_ws(jp["title"])
+                external = jp.get("externalPath")
+                if not title or not valid_path(external) or external in seen:
+                    raise ValueError("Workday missing, invalid or repeated listing identity")
                 seen.add(external)
-                url = external if external.startswith("http") else f"https://{host}/{site}{external}"
+                url = f"https://{host}/{site}{external}"
                 jobs.append(Job(
                     company=company,
                     title=title,
@@ -141,4 +154,6 @@ class WorkdayProvider(Provider):
                 break
         else:
             raise RuntimeError("Workday pagination safety limit reached; incomplete observation")
+        if len(seen) != expected_total:
+            raise ValueError("Workday unique listing count mismatch")
         return jobs

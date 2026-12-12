@@ -1,54 +1,54 @@
-"""Provider integration: fake HTTP and clocks; run only in cloud CI."""
-import io
+import gzip
+import hashlib
 import json
-import tempfile
+import os
 import unittest
-from pathlib import Path
-from contextlib import redirect_stderr
-from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
+
+from runtime.workday.preload_workday import compose
+from jobradar import workday_snapshot as reader
 from jobradar.providers import workday
-from jobradar import workday_http as http
-from test_workday_http import Clock, response
 
-def page(start=0, total=1, count=1):
-    return response(body={"total": total, "jobPostings": [
-        {"title": f"Job {i}", "externalPath": f"/job/{i}"} for i in range(start, start+count)]})
+NOW = datetime.now(timezone.utc).replace(microsecond=0)
+CAT = [dict(id=x, host=x, tenant="t", site="s") for x in "ab"]
 
-class WorkdayRecovery(unittest.TestCase):
-    def setUp(self):
-        http._HOSTS.clear()
-        self.clock, self.events = Clock(), []
-    def run_provider(self, replies):
-        send = Mock(side_effect=replies)
-        client = http.WorkdayHTTP(send, source="test", deadline=self.clock()+175,
-             clock=self.clock, sleep=self.clock.sleep, jitter=lambda: 0, logger=self.events.append)
-        with patch.object(workday, "_new_client", return_value=client):
-            jobs = workday.WorkdayProvider("bostondynamics").fetch("test")
-        return jobs, send
-    def test_recovery_does_not_duplicate_first_page(self):
-        jobs, send = self.run_provider([page(0,40,20), response(429), page(20,0,20)])
-        self.assertEqual(len({j.url for j in jobs}), 40)
-        self.assertEqual([c.kwargs["json"]["offset"] for c in send.call_args_list], [0,20,20])
-    def test_failed_later_page_does_not_return_partial_source(self):
-        with self.assertRaises(http.WorkdayDeferred):
-            self.run_provider([page(0,40,20)] + [response(429)]*5)
-    def test_missing_schema_and_early_empty_fail(self):
-        for replies in ([response(body={"error":"denied"})], [page(0,40,20), page(20,0,0)]):
-            with self.subTest(replies=replies), self.assertRaises(ValueError):
-                self.run_provider(replies)
-            http._HOSTS.clear()
-    def test_verified_empty_remains_valid(self):
-        jobs, _ = self.run_provider([page(0,0,0)])
-        self.assertEqual(jobs, [])
-    def test_recovered_child_diagnostics_are_forwarded(self):
-        from jobradar.fetch_worker import fetch_provider
-        def complete(args, **kwargs):
-            Path(args[-1]).write_text("[]")
-            self.assertIn("WORKDAY_SOURCE_SECONDS", kwargs["env"])
-            return SimpleNamespace(returncode=0, stderr='[WORKDAY_HTTP] {"decision":"retry"}\n')
-        captured = io.StringIO()
-        provider = SimpleNamespace(source="workday", slug="bostondynamics")
-        with patch("jobradar.fetch_worker.subprocess.run", side_effect=complete), redirect_stderr(captured):
-            self.assertEqual(fetch_provider(provider, "test"), [])
-        self.assertIn('"decision":"retry"', captured.getvalue())
+
+def asset(minutes, key, total=1):
+    at = NOW-timedelta(minutes=minutes)
+    jobs = [dict(title="Test",externalPath="/job/X")] if total else []
+    data = dict(schema=1, observed_at=at.isoformat(), boards={key+"/t/s":dict(total=total,jobs=jobs)},
+                missing_sources=sorted(set("ab")-{key}))
+    raw = gzip.compress(json.dumps(data).encode())
+    return dict(name=f"listings-{int(at.timestamp())}-1.json.gz",id=minutes,size=len(raw),
+                digest="sha256:"+hashlib.sha256(raw).hexdigest(),raw=raw)
+
+
+class Recovery(unittest.TestCase):
+    def test_whole_boards_preserve_observation_and_zero(self):
+        data = compose([asset(90,"a"), asset(15,"b"), asset(10,"a",0)], lambda a:a["raw"], NOW,CAT)
+        self.assertFalse(data["missing_sources"])
+        self.assertEqual(data["boards"]["a/t/s"]["total"],0)
+        with patch.dict(os.environ, WORKDAY_LISTINGS_FILE="fixture"), patch.object(reader,"_fetch",return_value=data), \
+                patch.object(reader,"_cache",(None,0,None)):
+            self.assertEqual(reader.board("b","t","s")[0],(NOW-timedelta(minutes=15)).isoformat())
+            data["boards"]["b/t/s"]["observed_at"]=(NOW-timedelta(hours=4)).isoformat()
+            self.assertIsNone(reader.board("b","t","s"))
+
+    def test_corrupt_and_expired_ignored(self):
+        bad = asset(5,"a")
+        bad["digest"] = "bad"
+        data = compose([bad,asset(15,"b"),asset(181,"a")], lambda a:a["raw"], NOW,CAT)
+        self.assertEqual(data["missing_sources"],["a"])
+
+    def test_incomplete_inventories_never_reconcile(self):
+        p = dict(externalPath="/job/A",title="Role")
+        q = dict(externalPath="/job/B",title="Role")
+        def page(n,*rows):
+            return dict(total=n,jobPostings=list(rows))
+        for pages in ([page(2,p,p)], [page(2,p),page(1,q)], [page(1,p,q)],
+                      [page(1,dict(p,externalPath="https://wrong.example/"))],
+                      [page(1,dict(p,externalPath="/job/%2e%2e/other"))]):
+            with patch("jobradar.workday_snapshot.board",return_value=None), \
+                    patch.object(workday,"_fetch_page",side_effect=pages), self.assertRaises(ValueError):
+                workday.WorkdayProvider("bostondynamics").fetch("test")

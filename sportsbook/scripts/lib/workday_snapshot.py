@@ -73,12 +73,17 @@ def board(host, tenant, site):
     if not isinstance(bundle, dict) or bundle.get("schema") != 1:
         return None
     try:
-        observed = datetime.fromisoformat(bundle["observed_at"])
+        key = host + "/" + tenant + "/" + site
+        data = bundle["boards"][key]
+        if not isinstance(data, dict):
+            raise ValueError("invalid board")
+        stamp = data.get("observed_at", bundle["observed_at"])
+        observed = datetime.fromisoformat(stamp)
+        if observed > datetime.fromisoformat(bundle["observed_at"]):
+            raise ValueError("invalid board time")
         age = (datetime.now(timezone.utc) - observed).total_seconds()
         if age < -60 or age > 3 * 3600:
             return None
-        key = host + "/" + tenant + "/" + site
-        data = bundle["boards"][key]
         rows = data["jobs"]
         if not isinstance(rows, list) or type(data["total"]) != int or not 0 <= len(rows) == data["total"] <= 5000:
             raise ValueError("count mismatch")
@@ -94,4 +99,4 @@ def board(host, tenant, site):
         print(f"[WORKDAY_SNAPSHOT] {host}/{site} unavailable: {type(exc).__name__}", flush=True)
         return None
     print(f"[WORKDAY_SNAPSHOT] {host}/{site}: {len(rows)} verified URLs observed {observed.isoformat()}", flush=True)
-    return bundle["observed_at"], rows
+    return stamp, rows

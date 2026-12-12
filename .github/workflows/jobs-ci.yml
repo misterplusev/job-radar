@@ -38,34 +38,3 @@ jobs:
           pip install -r sportsbook/scripts/requirements.txt
           python -m compileall -q sportsbook/scripts
           PYTHONPATH=sportsbook/scripts python -m unittest discover -s sportsbook/tests -v
-
-      - name: Verify employer response shapes without credentials
-        if: github.ref == 'refs/heads/fix/jobs-integrity-20261211'
-        run: |
-          python - <<'PY'
-          import requests,json,re
-          from bs4 import BeautifulSoup
-          u='https://www.aegworldwide.com/careers/job-search?field_job_locations_target_id%5B%5D=487286&title='
-          r=requests.get(u,timeout=15)
-          s=BeautifulSoup(r.content,'html.parser')
-          for a in s.select('a[href*="/careers/jobs/KINGS"]')[:1]:
-           print('DIAG',[(x.name,x.get_text(' ',strip=True)[:90]) for x in a.find_all(['span','div','h3','h4','h2'])][:14])
-           r=requests.get(requests.compat.urljoin(r.url,a['href']),timeout=12)
-           raw=BeautifulSoup(r.content,'html.parser').select_one('script[type="application/ld+json"]').get_text()
-           try:
-            o=json.loads(raw)
-            print('FIELDS',o.get('@type'),o.get('title'),len(o.get('description','')),list(o.keys())[:10])
-           except Exception as e:print('DIAG aeg',type(e).__name__,str(e)[:50],repr(raw[:85]))
-          u='https://www.tnse.com/join-our-team/'
-          r=requests.get(u,timeout=12)
-          s=BeautifulSoup(r.content,'html.parser')
-          for a in s.select('a[href*="ShowJob="]')[:1]:
-           print('DIAG tnse',[(x.name,len(x.get_text(strip=True)),[t.get('href','').split('?')[0][:95] for t in x.find_all('a')[:4]]) for x in list(a.parents)[:4]])
-          u='https://jobs.ashbyhq.com/shield/7d80a9f6-c859-441e-b5e7-b31fb202006a'
-          r=requests.get(u,timeout=12)
-          s=BeautifulSoup(r.content,'html.parser')
-          print('DIAG shield',r.status_code,len(s.select('script[type="application/ld+json"]')),len(s.get_text(strip=True)))
-          for x in s.select('script[type="application/ld+json"]'):
-           v=json.loads(x.get_text())
-           print('FIELDS shield',v.get('title'),len(str(v.get('description') or '')))
-          PY
