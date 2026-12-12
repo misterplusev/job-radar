@@ -32,14 +32,21 @@ jobs:
         run: |
           pip install -r requirements.txt
           python -m unittest discover -p 'test_*.py'
-      - name: Sportsbook syntax
+      - name: Sportsbook regression tests
         if: ${{ !cancelled() && hashFiles('sportsbook/scripts/scrape.py') != '' }}
-        run: python -m compileall -q sportsbook/scripts
-      - name: Verify Moove RSS against employer sitemap on this candidate
+        run: |
+          pip install -r sportsbook/scripts/requirements.txt
+          python -m compileall -q sportsbook/scripts
+          PYTHONPATH=sportsbook/scripts python -m unittest discover -s sportsbook/tests -v
+      - name: Inspect employer location field names on this candidate
         run: |
           python - <<'PY'
-          from jobradar.providers.teamtailor import TeamtailorProvider
-          rows=TeamtailorProvider('moove').fetch('isolated')
-          print('Moove verified identities',len(rows),'with location',sum(bool(j.location) for j in rows),'with date',sum(bool(j.posted_at) for j in rows))
-          print('AV sample', [(j.title,j.location) for j in rows if 'Autonomous' in j.title][:5])
+          from jobradar.providers.teamtailor import _xml,http_get,BeautifulSoup
+          item=next(i for i in _xml(http_get("https://careers.moove.io/jobs.rss").content).findall(".//{*}item") if "Autonomous" in i.findtext("title"))
+          print("Moove fields",[(x.tag,(x.text or '')[:110]) for x in item][:16])
+          doc=BeautifulSoup(http_get(item.findtext("link")).content,"html.parser")
+          import json
+          for script in doc.select('script[type="application/ld+json"]'):
+              obj=json.loads(script.string)
+              if isinstance(obj,dict): print('Moove schema',list(obj),str(obj.get("jobLocation"))[:280])
           PY

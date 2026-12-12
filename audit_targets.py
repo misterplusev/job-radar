@@ -110,10 +110,10 @@ def main():
                             "company": data.get("company"),
                             "samples": data["titles"], "suspect": hits}
 
-    for key, probe in (("indeed_queries", lambda s: None), ("amazon", lambda s: None),
+    for key, probe in (("_indeed_queries", lambda s: None), ("amazon", lambda s: None),
                        ("workday", lambda s: None)):
         for entry in (targets.get(key) or []):
-            if isinstance(entry, dict) and key == "indeed_queries":
+            if isinstance(entry, dict) and key == "_indeed_queries":
                 label = entry.get("q")
             elif isinstance(entry, dict):
                 label = entry.get("slug")
