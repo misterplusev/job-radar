@@ -35,3 +35,21 @@ jobs:
       - name: Sportsbook syntax
         if: ${{ !cancelled() && hashFiles('sportsbook/scripts/scrape.py') != '' }}
         run: python -m compileall -q sportsbook/scripts
+      - name: Inspect official employer listing formats without credentials
+        run: |
+          python - <<'PY'
+          from bs4 import BeautifulSoup
+          import requests, re
+          for url in ['https://careers.moove.io/jobs','https://careers.moove.io/jobs.rss','https://careers.moove.io/sitemap.xml','https://jobs.gusto.com/boards/rebet-inc-5bf1c2a5-f958-41da-a8b8-c586d812b2da']:
+              try:
+                  r=requests.get(url, timeout=12)
+                  print(url,r.status_code, r.headers.get('Content-Type'),len(r.content))
+                  if r.status_code!=200:continue
+                  s=BeautifulSoup(r.content,'html.parser')
+                  print('items',len(s.select('item')),len(s.select('loc')),len(s.select('a[href*="/jobs/"]')),len(s.select('a[href*="/postings/"]')))
+                  for item in (s.select('item') or s.select('a[href*="/jobs/"]') or s.select('a[href*="/postings/"]'))[:1]:
+                      print(str(item)[:1250])
+                  print([(a.get('href','')[:140],a.get_text(strip=True)[:40]) for a in s.select('a[href*="page="],link[rel="next"]')][:5])
+                  print('locations',[(a.name,a.get('href','')[:110]) for a in s.select('a[href*="departments"],a[href*="autonomous"]')][:5])
+              except Exception as exc: print(type(exc).__name__)
+          PY
