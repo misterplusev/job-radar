@@ -43,30 +43,22 @@ jobs:
         if: github.ref == 'refs/heads/fix/jobs-integrity-20261211'
         run: |
           python - <<'PY'
+          import requests,json,re
           from bs4 import BeautifulSoup
-          from urllib.parse import urlsplit
-          import re,requests
-          u='https://bostondynamics.com/careers/'
-          r=requests.get(u,timeout=15)
-          s=BeautifulSoup(r.content,'html.parser')
-          jobs=s.select('a[href*="/job/"]')
-
-          import time
-          params=dict(searchTerm='',location='',timeType='',jobType='',jobFamily='')
-          print("FIELDS",str(s.select_one(".Careers-pagination"))[:760].replace("\n"," "))
-          print("DIAG",[(t.get("id"),[(x.get('value'),x.has_attr("selected")) for x in t.select("option")[:4]]) for t in s.select('.Careers select')])
-          seen=set()
-          for action,n in [('filteringPagination',1)]+[('filteringCareers',i) for i in range(1,7)]:
-           time.sleep(.8)
-           r=requests.post('https://bostondynamics.com/wp-admin/admin-ajax.php', data=dict(params,action=action,paged=n),allow_redirects=False,timeout=16)
-           p=BeautifulSoup(r.content,'html.parser')
-           print("DIAG",action,n,r.status_code,len(r.content))
-           if r.status_code!=200:break
-           if action=='filteringPagination':
-            print("FIELDS",p.get_text(' ',strip=True)[:130],str(p)[:530].replace('\n',' '));continue
-           links=[a.get("href") for a in p.select("a.Careers-title")]
-           print("FIELDS",n,len(links),len(p.select('li')),len(seen.intersection(links)),len(set(links).intersection(a["href"] for a in jobs)),len(set(links)),len(p.get_text(strip=True)))
-           seen.update(links)
-           if len(links) < 20:break
-          print("FIELDS total",len(seen))
+          u='https://api.smartrecruiters.com/v1/companies/WynnResorts/postings'
+          r=requests.get(u,params={"limit":2},timeout=15)
+          print("DIAG wynn",r.status_code)
+          if r.status_code==200:
+           d=r.json();print('DIAG wynn',list(d.keys()),d.get('totalFound'))
+           j=d['content'][0];print('FIELDS wynn',list(j.keys()),j['name'])
+           r=requests.get(u+'/'+j['id'],timeout=12)
+           print('DIAG wynn',r.status_code)
+           if r.status_code==200:
+            item=r.json()
+            print('FIELDS posting',list(item.keys()),item['id']==j['id'],item['name']==j['name'],[(a,len(str(b.get('text') or ''))) for a,b in item['jobAd']['sections'].items()])
+          r=requests.get('https://api.ashbyhq.com/posting-api/job-board/physicalintelligence',timeout=14)
+          print('DIAG pi',r.status_code)
+          if r.status_code==200:
+           for j in r.json()['jobs']:
+            if j['title']=='Research Internships':print('FIELDS pi',[(k,len(str(j.get(k) or ''))) for k in ('descriptionHtml','descriptionPlain')])
           PY
