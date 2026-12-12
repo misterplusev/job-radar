@@ -44,3 +44,14 @@ class PublicText(TestCase):
         with self.assertRaises(ValueError):
             self.read('bkse','https://bkse.com/careers/job/23?gh_jid=24')
         self.client.get.assert_not_called()
+
+    def test_kings_distinct_role_and_location(self):
+        from providers.official_ats import aeg_kings
+        self.response.url = 'https://aegworldwide.com/careers/job-search'
+        self.response.text = ('<a href="/careers/jobs/KINGS1/game-lead"><div>Game Lead</div>'
+                              '<div>Sales</div><div>LA</div><div>View Role</div></a>')
+        job, = aeg_kings({"url":self.response.url},self.client)
+        self.assertEqual((job['title'],job['location']),('Game Lead','LA'))
+        self.response.text = '<h1>Game Lead</h1>'
+        item = dict(title="Game Lead",description="Sports "*30)
+        self.assertEqual(fetch(self.client,dict(job,platform="aeg_kings"),lambda _:item),item["description"])

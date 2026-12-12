@@ -88,6 +88,7 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           WORKDAY_LISTINGS_ENABLED: '1'
           JOBRADAR_MODULE: robotics
+          WORKDAY_MISSING_DETAILS: "1"
           DISCORD_WEBHOOK_JOBS: ${{ secrets.DISCORD_WEBHOOK_JOBS }}
           JOBRADAR_TRIGGER: ${{ inputs.trigger_source || github.event_name }}
           JOBRADAR_SCHEDULER_SLOT: ${{ inputs.scheduler_slot }}

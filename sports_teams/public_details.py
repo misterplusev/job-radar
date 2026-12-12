@@ -8,6 +8,7 @@ from publish_teams import _clean_text
 from teamwork_detail import words
 
 HOSTS = {
+    'aeg_kings':'aegworldwide.com',
     'adp': 'workforcenow.adp.com', 'bamboohr': '.bamboohr.com', 'bkse': 'bkse.com',
     'icims': '.icims.com', 'jazzhr': '.applytojob.com', 'jobvite': 'jobs.jobvite.com',
     'paycor': 'recruitingbypaycor.com', 'paylocity': 'recruiting.paylocity.com',
@@ -15,7 +16,7 @@ HOSTS = {
 }
 REGIONS = {
     'paycor': '#gnewtonJobDescriptionText', 'icims': '.iCIMS_InfoMsg_Job .iCIMS_Expandable_Text',
-    'jobvite': '.jv-job-detail-description', 'jazzhr': '#job_description',
+    'jobvite': '.jv-job-detail-description', 'jazzhr': '#job_description, .job_description',
     'successfactors': '.externalPosting', 'paylocity': '#job-description',
 }
 HTML = {'User-Agent': 'ABET-TeamsJobs/1.0 (+https://misterplusev.github.io/job-radar/)',
@@ -32,6 +33,8 @@ def fetch(client, row, structured):
     platform, url = row['platform'], row['url']
     host = HOSTS[platform]
     p = urlsplit(url)
+    if platform == 'applicantpro' and p.netloc == 'stlcardinals.aaimtrack.com':
+        host = p.netloc
     require(p.scheme == 'https' and p.hostname == p.netloc and
             (p.netloc.endswith(host) if host.startswith('.') else p.netloc == host))
     title = words(row['title'])
@@ -79,9 +82,13 @@ def fetch(client, row, structured):
         job = CACHE[platform][jid]
         require(words(job['title']) == title)
         return job['content']
+    if platform == 'aeg_kings':
+        require(re.fullmatch(r'/careers/jobs/KINGS[0-9]+/[^/]+/?', p.path))
     response = get(url, headers=HTML, params={'in_iframe':'1'} if platform == 'icims' else None)
     item = structured(response.text)
     if item and item.get('title'):
+        if platform == 'aeg_kings':
+            require(words(BeautifulSoup(response.text,'html.parser').find('h1').get_text(' ',strip=True)) == title)
         require(words(item['title']) == title)
         if len(_clean_text(item.get('description'))) >= 80:
             return item['description']

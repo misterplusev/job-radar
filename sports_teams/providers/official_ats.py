@@ -336,7 +336,12 @@ def aeg_kings(source,client):
         if r.url in seenpages:raise ValueError('Repeated AEG page')
         seenpages.add(r.url)
         for a in soup.find_all('a',href=re.compile(r'/careers/jobs/KINGS[^/]+/')):
-            u=urljoin(r.url,a['href']);out[u]=dict(title=a.get_text(' ',strip=True),url=u)
+            u=urljoin(r.url,a['href'])
+            fields = [v.get_text(' ', strip=True) for v in a.find_all('div', recursive=False)]
+            title = fields[0] if fields else a.get_text(' ',strip=True)
+            if not title or u in out:
+                raise ValueError('Missing or repeated AEG job identity')
+            out[u]=dict(title=title,url=u,location=fields[2] if len(fields)>2 else None)
         nxt=soup.select_one('.pager__item--next a[href]')
         if not nxt:
             if not out:raise ValueError('AEG Kings listing not recognized or empty; needs review')

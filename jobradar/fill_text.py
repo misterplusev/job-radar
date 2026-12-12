@@ -47,12 +47,12 @@ def batches(rows):
         yield batch
 
 
-def read(client, root):
+def read(client, root, workday=False):
     cursor = 0
     while True:
         response = client.get(root + "/robotics_jobs", timeout=35, allow_redirects=False, params={
-            "select":"id,title,url,company,ats,posted_at,slug:source_payload->>provider_slug,old_hash:source_payload->>content_hash_v2",
-            "is_active":"eq.true", "ats":"in.(greenhouse,ashby,lever)",
+            "select":"id,title,url,company,location,ats,posted_at,slug:source_payload->>provider_slug,old_hash:source_payload->>content_hash_v2",
+            "is_active":"eq.true", "ats":"eq.workday" if workday else "in.(greenhouse,ashby,lever)",
             "or":'(description.is.null,description.eq."")',
             "order":"id.asc", "id":f"gt.{cursor}", "limit":600})
         response.raise_for_status()
@@ -111,10 +111,22 @@ def main():
     root = url + "/rest/v1"
     with requests.Session() as client:
         client.headers.update(publish._headers(key))
-        before = list(read(client, root))
-        providers = build_providers(json.loads(Path("config/targets.json").read_text()))
-        rows, totals = plan(before, {(p.source,p.provider_slug):p for p in providers})
-        applied = os.environ.get("ACTION") == "fill"
+        workday = os.environ.get("ACTION") == "workday"
+        before = list(read(client, root, workday))
+        if workday:
+            from .models import Job
+            from .workday_details import enrich
+            candidates = [Job(company=r["company"],title=r["title"],url=r["url"],source=r["ats"],
+                              location=r["location"],posted_at=r["posted_at"],provider_slug=r["slug"])
+                          for r in before]
+            reports = enrich(candidates, per_board=160, seconds=220)
+            rows = [item for r,j in zip(before,candidates) if (item:=prepared(r,j)) is not None]
+            totals = Counter(failed_sources=sum(bool(v["unavailable"]) for v in reports.values()))
+            totals["boards"] = reports
+        else:
+            providers = build_providers(json.loads(Path("config/targets.json").read_text()))
+            rows, totals = plan(before, {(p.source,p.provider_slug):p for p in providers})
+        applied = os.environ.get("ACTION") in ("fill","workday")
         receipt = dict(run_id=os.environ["GITHUB_RUN_ID"], blank_before=len(before), matched=len(rows),
                        apply=applied, written=0, **totals)
         path = Path("description-receipt.json")
@@ -133,14 +145,14 @@ def main():
                 receipt["written"] += count
                 path.write_text(json.dumps(receipt,indent=2))
                 time.sleep(0.35)
-            after = {r["id"] for r in read(client, root)}
+            after = {r["id"] for r in read(client, root, workday)}
             receipt["blank_after"] = len(after)
             receipt["still_blank"] = len(after.intersection(r["id"] for r in rows))
             save()
             if receipt["still_blank"] or len(after)+receipt["written"] != len(before):
                 raise ValueError("Reconciliation failed")
         if totals["failed_sources"] or totals["partial_sources"]:
-            raise RuntimeError("One or more inventories incomplete")
+            raise RuntimeError("One or more sources incomplete or detail access unavailable")
 
 
 if __name__ == "__main__":

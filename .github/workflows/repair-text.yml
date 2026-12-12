@@ -5,7 +5,7 @@ on:
     inputs:
       action:
         type: choice
-        options: [preview, fill]
+        options: [preview, fill, workday]
         default: preview
 permissions: {contents: read}
 concurrency: {group: job-radar-pipeline, cancel-in-progress: false}

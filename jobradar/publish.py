@@ -757,6 +757,23 @@ def publish(jobs, *, allow_deactivate: bool = True, empty_providers=(), verified
             totals["renamed"] += adopt_renamed_rows(url_base, key, company, own_sources, existing,
                                                     close_twins=allow_deactivate)
         existing_urls = set(existing)
+        if (os.environ.get("WORKDAY_MISSING_DETAILS") == "1" and TABLE_JOBS == "robotics_jobs"
+                and any(j.source == "workday" for j in company_jobs)):
+            from .workday_details import enrich
+            # Separate lookup avoids loading every stored description or inflating the diff.
+            try:
+                reply = _get(_rest(url_base, TABLE_JOBS), headers=_headers(key), timeout=30,
+                             params={"company":"eq."+company, "ats":"eq.workday", "select":"url",
+                                     "or":'(description.is.null,description.eq."")', "limit":1000})
+                reply.raise_for_status()
+                blank = {record["url"] for record in reply.json()}
+                targets = [j for j in company_jobs if j.url not in existing_urls or j.url in blank]
+                targets.sort(key=lambda job: job.url in existing_urls)
+                stats = enrich(targets)
+                totals["workday_details"] = totals.get("workday_details",0) + sum(
+                    item["accepted"] for item in stats.values())
+            except (requests.RequestException, ValueError, KeyError, TypeError) as exc:
+                print(f"[WORKDAY_DETAILS] lookup deferred: {type(exc).__name__}",flush=True)
         seen: Set[str] = set()
         rows: List[dict] = []
         for job in company_jobs:

@@ -91,7 +91,9 @@ def enrich(con, limit=250, seconds=900):
                     (timedelta(hours=12), timedelta(days=2), timedelta(days=7)))
     rows = con.execute('''select * from team_jobs where is_active=1
         and (platform in ('teamworkonline','workday') or (length(trim(coalesce(description,''))) < 80
-        and platform in ('adp','bamboohr','bkse','icims','jazzhr','jobvite','paycor','paylocity','successfactors','applicantpro'))) and (detail_checked_at is null
+        and platform in ('aeg_kings','adp','bamboohr','bkse','icims','jazzhr','jobvite','paycor','paylocity','successfactors','applicantpro'))) and (detail_checked_at is null
+        or (platform='applicantpro' and detail_status='error' and url like 'https://stlcardinals.aaimtrack.com/jobs/%'
+            and detail_checked_at < '2026-12-12T16:28:00')
         or (coalesce(detail_status,'') not in ('success','forbidden','rate_limited') and detail_checked_at<=?)
         or (detail_status in ('forbidden','rate_limited') and detail_checked_at<=?)
         or (detail_status='success' and detail_checked_at<=?))
@@ -153,6 +155,6 @@ def enrich(con, limit=250, seconds=900):
         count(*) filter (where length(trim(coalesce(description,''))) >= 80 and coalesce(detail_status,'') != 'success'),
         count(*) filter (where coalesce(detail_status,'') != 'success')
         from team_jobs where is_active=1 and (platform in ('teamworkonline','workday') or (length(trim(coalesce(description,''))) < 80
-        and platform in ('adp','bamboohr','bkse','icims','jazzhr','jobvite','paycor','paylocity','successfactors','applicantpro')))""").fetchone()
+        and platform in ('aeg_kings','adp','bamboohr','bkse','icims','jazzhr','jobvite','paycor','paylocity','successfactors','applicantpro')))""").fetchone()
     counts.update(pending=due, missing_descriptions=missing, retained_descriptions_pending_refresh=held)
     return counts

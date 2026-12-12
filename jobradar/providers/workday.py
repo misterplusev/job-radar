@@ -5,8 +5,8 @@ Discovered tenant/site combos (verified 2026-10-09):
   autostore           -> autostore.wd3.myworkdayjobs.com       / autostore
   rockwellautomation  -> rockwellautomation.wd1.myworkdayjobs.com / External_Rockwell_Automation
 
-The per-job detail endpoint is disabled (HTTP 400) on these instances, so
-list-only fields are used: title, location, url (no descriptions).
+Listing completeness is separate from per-posting access. Public descriptions
+are requested only for missing text and never control listing retirement.
 """
 import re
 import requests
