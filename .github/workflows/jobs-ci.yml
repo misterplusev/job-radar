@@ -45,16 +45,17 @@ jobs:
           python - <<'PY'
           from bs4 import BeautifulSoup
           from urllib.parse import urlsplit
-          import requests,re
-          urls={"padres":"https://www.mlb.com/padres/team/career-opportunities","boston":"https://bostondynamics.com/careers/","rockwell":"https://www.rockwellautomation.com/en-us/careers.html","autostore":"https://www.autostoresystem.com/careers","browns":"https://clevelandbrowns.isolvedhire.com/jobs/1903521","hireology":"https://careers.hireology.com/sandiegopadres"}
-          for k,u in urls.items():
-           try:
-            r=requests.get(u,timeout=12,allow_redirects=False)
-            print('DIAG',k,r.status_code,len(r.content),urlsplit(r.headers.get("location","")).netloc,urlsplit(r.headers.get("location","")).path[:76])
-            if r.status_code!=200:continue
-            s=BeautifulSoup(r.content,"html.parser")
-            links = [a.get('href') or a.get('src') or '' for a in s.select("a[href],iframe[src]") if re.search("job|career|workday|hireology|padres.*emplo",a.get('href') or a.get('src') or '',re.I)]
-            print("FIELDS",k,len(links),sum('/job/' in l for l in links),[urlsplit(l).netloc+urlsplit(l).path[:78] for l in links][:6],len(s.select('[data-qa-id=job-card]')))
-            if k=='browns':print("FIELDS",k,s.get_text(" ",strip=True)[:180],s.title.get_text(strip=True)[:70] if s.title else "")
-           except Exception as exc:print('DIAG',k,type(exc).__name__)
+          import re,requests
+          u='https://bostondynamics.com/careers/'
+          r=requests.get(u,timeout=15)
+          s=BeautifulSoup(r.content,'html.parser')
+          jobs=s.select('a[href*="/job/"]')
+          print('DIAG JOBS',len(jobs),len(set(a['href'] for a in jobs)),r.status_code)
+          if jobs:
+           print("FIELDS JOB",str(jobs[0])[:520].replace('\n',' '))
+           print('DIAG ancestors',[(a.name,a.get('class'),a.get('id'),list(a.attrs.keys())) for a in list(jobs[0].parents)[:7]])
+           print('DIAG count',s.get_text(' ',strip=True).split(jobs[0].get_text(' ',strip=True))[0][-240:],s.get_text(' ',strip=True).split(jobs[-1].get_text(' ',strip=True))[-1][:200])
+           print('FIELDS scripts',[urlsplit(a['src']).path for a in s.select('script[src]') if any(k in a['src'] for k in ('job','care','template','themes','load-more'))][:15])
+           print('FIELDS paging',[(a.name,a.get_text(' ',strip=True)[:42],a.get('class'),a.get('href','').split('?')[0][:70],list(a.attrs.keys())) for a in s.select('button,a') if re.search(r'more|next|page|^[0-9]$',a.get_text(' ',strip=True),re.I) or re.search(r'pagination|load-more|next-page',str(a.get('class')),re.I)][-10:])
+           print('FIELDS embedded',[ (a.get('id'),len(a.get_text()),a.get_text().count('/job/'),re.findall(r'[\w]+(?=\s*[:=])',a.get_text())[:8]) for a in s.select('script:not([src])') if re.search('jobs|careers|workday',a.get_text(),re.I)][:10])
           PY
