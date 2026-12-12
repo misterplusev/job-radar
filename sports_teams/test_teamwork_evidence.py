@@ -47,15 +47,14 @@ class PublicDetailEvidence(unittest.TestCase):
         self.assertNotIn('candidate_description',value)
         self.assertEqual(value['official_apply_links'],[])
 
-    def test_normal_fetch_collects_once_and_keeps_missing_detail_visible(self):
+    def test_normal_fetch_accepts_only_verified_job_region_and_records_evidence(self):
         from enrichment import fetch_detail
         res=self.response('<h1>Event Captain</h1><div id="job-description">'+BODY+'</div>')
         res.raise_for_status=lambda: None
         with patch('enrichment.BoundedSession') as factory:
             client=factory.return_value.__enter__.return_value
             client.get.return_value=res
-            with self.assertRaisesRegex(ValueError,'structured data missing'):
-                fetch_detail(self.row)
+            self.assertEqual(fetch_detail(self.row)['description'], BODY)
             self.assertEqual(client.get.call_count,1)
         proof=json.loads(next(Path(self.temp.name).glob('*.json')).read_text())
         self.assertEqual(proof['candidate_description'],BODY)

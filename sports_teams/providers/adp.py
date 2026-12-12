@@ -37,7 +37,7 @@ def _loc(item: dict) -> Optional[str]:
 
 
 def scrape(league: str, team: str, cid: str, session: Optional[requests.Session] = None,
-           timeout: int = 45, page_size: int = 50, ccid: str = '19000101_000001') -> list[Job]:
+           timeout: int = 45, page_size: int = 50, ccid: str = '19000101_000001', *, item_ids=None) -> list[Job]:
     client = session or requests.Session()
     out: list[Job] = []
     start = 1
@@ -63,6 +63,8 @@ def scrape(league: str, team: str, cid: str, session: Optional[requests.Session]
             if not title or not rid or rid in seen:
                 raise ValueError('Missing/repeated ADP requisition or title')
             seen.add(rid)
+            if item_ids is not None and r.get('itemID'):
+                item_ids[str(rid)] = str(r['itemID'])
             out.append(Job(
                 league=league,
                 team=team,

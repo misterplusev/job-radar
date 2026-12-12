@@ -2,6 +2,8 @@
 import json
 import re
 import time
+import public_details
+import teamwork_detail
 from datetime import datetime, timezone, timedelta
 from urllib.parse import urlsplit
 
@@ -38,6 +40,9 @@ def fetch_detail(row):
     with BoundedSession() as client:
         url = row['url']
         p = urlsplit(url)
+        if row.get('platform') in public_details.HOSTS:
+            body = public_details.fetch(client, row, jsonld_job)
+            return {'description': _clean_text(body), 'posted_at': None, 'salary': None}
         if p.netloc == 'www.teamworkonline.com':
             client.headers.update(UA)
         if p.hostname and p.hostname.endswith(('.myworkdayjobs.com', '.myworkdaysite.com')):
@@ -64,6 +69,8 @@ def fetch_detail(row):
                 record_missing(row, r, _clean_text)
             except (OSError, TypeError, ValueError) as exc:
                 print(f'[DETAILS] Unable to record public TeamWork evidence: {type(exc).__name__}', flush=True)
+        if p.hostname == 'www.teamworkonline.com' and row.get('title'):
+            item = teamwork_detail.detail(r.text, url, r.url, row['title'], _clean_text)
         if not item:
             raise ValueError('JobPosting structured data missing')
         salary = item.get('baseSalary')
@@ -77,21 +84,24 @@ def enrich(con, limit=250, seconds=900):
     for name in ('salary', 'detail_status', 'detail_checked_at'):
         if name not in cols:
             con.execute(f'alter table team_jobs add column {name} text')
+    public_details.CACHE.clear()
     now = datetime.now(timezone.utc)
     # A denial stays visible. Give new and due jobs from other organizations a turn.
     cutoffs = tuple((now - interval).isoformat() for interval in
                     (timedelta(hours=12), timedelta(days=2), timedelta(days=7)))
     rows = con.execute('''select * from team_jobs where is_active=1
-        and platform in ('teamworkonline','workday') and (detail_checked_at is null
+        and (platform in ('teamworkonline','workday') or (length(trim(coalesce(description,''))) < 80
+        and platform in ('adp','bamboohr','bkse','icims','jazzhr','jobvite','paycor','paylocity','successfactors','applicantpro'))) and (detail_checked_at is null
         or (coalesce(detail_status,'') not in ('success','forbidden','rate_limited') and detail_checked_at<=?)
         or (detail_status in ('forbidden','rate_limited') and detail_checked_at<=?)
         or (detail_status='success' and detail_checked_at<=?))
         order by (length(trim(coalesce(description,''))) >= 80), detail_checked_at is not null,
-                 detail_checked_at, first_seen_at desc limit ?''',
+                 platform in ('workday','teamworkonline'), detail_checked_at, first_seen_at desc limit ?''',
         (*cutoffs, min(2000, max(0, limit) * 4)))
     started = time.monotonic()
     counts = {'success':0, 'error':0, 'pending':0, 'deferred_this_run':0, 'error_reasons':{}, 'error_samples':[]}
     blocked_orgs, limited_hosts = set(), set()
+    failures = {}
     for record in rows.fetchall():
         if counts['success'] + counts['error'] >= limit or time.monotonic() - started > seconds:
             break
@@ -109,6 +119,7 @@ def enrich(con, limit=250, seconds=900):
             con.execute('''update team_jobs set description=?,posted_at=coalesce(?,posted_at),
                 salary=coalesce(?,salary),detail_status='success',detail_checked_at=? where id=?''',
                 (detail['description'],detail['posted_at'],detail['salary'],stamp,row['id']))
+            failures[parts.hostname] = 0
             counts['success'] += 1
         except Exception as exc:
             # Preserve known details and active state on a detail-page failure.
@@ -126,6 +137,10 @@ def enrich(con, limit=250, seconds=900):
             elif code == 429:
                 status = 'rate_limited'
                 limited_hosts.add(parts.hostname)
+            if row['platform'] in public_details.HOSTS:
+                failures[parts.hostname] = failures.get(parts.hostname, 0) + 1
+                if code in (401, 403, 429) or failures[parts.hostname] >= 3:
+                    limited_hosts.add(parts.hostname)
             reason = f'{parts.hostname} HTTP {code}' if code else type(exc).__name__
             counts['error_reasons'][reason] = counts['error_reasons'].get(reason, 0) + 1
             con.execute("update team_jobs set detail_status=?,detail_checked_at=? where id=?", (status,stamp,row['id']))
@@ -137,6 +152,7 @@ def enrich(con, limit=250, seconds=900):
         count(*) filter (where length(trim(coalesce(description,''))) < 80),
         count(*) filter (where length(trim(coalesce(description,''))) >= 80 and coalesce(detail_status,'') != 'success'),
         count(*) filter (where coalesce(detail_status,'') != 'success')
-        from team_jobs where is_active=1 and platform in ('teamworkonline','workday')""").fetchone()
+        from team_jobs where is_active=1 and (platform in ('teamworkonline','workday') or (length(trim(coalesce(description,''))) < 80
+        and platform in ('adp','bamboohr','bkse','icims','jazzhr','jobvite','paycor','paylocity','successfactors','applicantpro')))""").fetchone()
     counts.update(pending=due, missing_descriptions=missing, retained_descriptions_pending_refresh=held)
     return counts
