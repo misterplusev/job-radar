@@ -2,6 +2,7 @@
 from typing import List
 
 from .base import Provider
+from .teamtailor import TeamtailorProvider
 from .greenhouse import GreenhouseProvider
 from .lever import LeverProvider
 from .ashby import AshbyProvider
@@ -9,6 +10,7 @@ from .amazon import AmazonProvider
 from .workday import WorkdayProvider
 
 _REGISTRY = {
+    "teamtailor": TeamtailorProvider,
     "greenhouse": GreenhouseProvider,
     "lever": LeverProvider,
     "ashby": AshbyProvider,
