@@ -26,7 +26,7 @@ def public_json(url):
         raise
 
 def slot_warnings(scheduler, runs, now):
-    """Compare titles to due UTC slots. Manual and backup starts are not receipts."""
+    """Require an exact due slot. A tagged manual recovery can supersede the original."""
     hours = scheduler.get('hours_utc')
     if not hours:
         return ['missing_scheduler_hours']
@@ -76,6 +76,11 @@ def inspect(registry,exe):
                 if not dates:r['warnings'].append('no_scheduled_run_evidence')
                 if cloud_scheduler:
                     r['warnings'].extend(slot_warnings(m['scheduler'],runs,datetime.now(timezone.utc)))
+                    if m.get('delivery_workflow'):
+                        delivery = gh_json(exe, f"repos/{m['repo']}/actions/workflows/{m['delivery_workflow']}/runs?branch={repo['default_branch']}&event=workflow_dispatch&per_page=30")['workflow_runs']
+                        r['recent_delivery_runs']=[{k:x.get(k) for k in ('id','status','conclusion','display_title','html_url')} for x in delivery[:8]]
+                        cfg = dict(m['scheduler'], run_name_prefix=m['delivery_run_name_prefix'])
+                        r['warnings'].extend('delivery_' + w for w in slot_warnings(cfg,delivery,datetime.now(timezone.utc)))
         except Exception as e:r['warnings'].append(f'workflow_inspection_failed: {type(e).__name__}: {e}')
         if m.get('health'):
             try:
@@ -88,10 +93,18 @@ def inspect(registry,exe):
                                           'module':sh.get('modules',{}).get(m['id']),'overdue':relevant}
                     if sh.get('paused'):r['warnings'].append('scheduler_paused')
                     if relevant:r['warnings'].append('scheduler_overdue')
+                if m['id']=='sports_teams' and not h.get('latest_manifest'):
+                    r['warnings'].append('missing_board_manifest')
                 if h.get('latest_manifest'):
                     manifest=h['latest_manifest']
                     r['operational_status']=manifest.get('runtime_status',manifest.get('overall_status'))
                     r['career_link_audit_status']=manifest.get('career_link_audit_status')
+                    r['board_run_id']=manifest.get('github_run_id')
+                    r['totals']=manifest.get('totals') or {}
+                    if r['totals'].get('providers') != m.get('expected_sources'):
+                        r['warnings'].append('board_source_count_drift')
+                    if m['id']=='sports_teams' and h.get('delivery_status')!='success':
+                        r['warnings'].append('team_delivery_unconfirmed')
                 if 'modules' not in h and h.get('status') not in ('healthy',None):r['warnings'].append('live_health_'+str(h.get('status')))
                 if m.get('schedule'):
                     for k,v in m['schedule'].items():

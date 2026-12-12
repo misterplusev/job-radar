@@ -1,0 +1,26 @@
+name: Read-only jobs audit
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: Inspect dispatch, delivery and published health without collection
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python docs/job-scrapers/verify_scrapers.py --out jobs-verification.json --strict
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: jobs-verification
+          path: jobs-verification.json
+          if-no-files-found: error
+          retention-days: 7

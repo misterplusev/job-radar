@@ -15,3 +15,12 @@ class Cadence(unittest.TestCase):
         self.assertIn("missing_slot", check(config, runs, when.replace(minute=40))[0])
         runs[1]["conclusion"] = "failure"
         self.assertIn("unhealthy_slot", check(config, runs, when)[0])
+
+    def test_sender_cannot_use_collection_receipts(self):
+        when = datetime(2026,12,12,8,0,tzinfo=timezone.utc)
+        cfg = dict(hours_utc=[11,23],minute_utc=0,run_name_prefix="sportsbook-deliver")
+        runs = [dict(display_title=f"sportsbook-scrape 2026-12-11T{h}:00:00.000Z",conclusion="success") for h in (23,11)]
+        self.assertEqual(len(check(cfg,runs,when)),2)
+        for run in runs:
+            run["display_title"]=run["display_title"].replace("scrape","deliver")
+        self.assertEqual(check(cfg,runs,when),[])

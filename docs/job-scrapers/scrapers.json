@@ -1,6 +1,6 @@
 {
   "schema": "abet.job-scrapers.registry.v1",
-  "verified_date": "2026-12-11",
+  "verified_date": "2026-12-12",
   "shared_database_project": "alxgteasytezekyunyjk",
   "modules": [
     {
@@ -38,7 +38,9 @@
       "health": "https://abet-jobs-scheduler.abetscrape.workers.dev/health",
       "notifications_table": "robotics_job_notifications",
       "manifest_artifact": "job-radar-receipt",
-      "observed_crons": []
+      "observed_crons": [],
+      "application_feed": "robotics",
+      "expected_sources": 60
     },
     {
       "id": "tech",
@@ -75,7 +77,9 @@
       "health": "https://abet-jobs-scheduler.abetscrape.workers.dev/health",
       "notifications_table": "tech_job_notifications",
       "manifest_artifact": "job-radar-receipt",
-      "observed_crons": []
+      "observed_crons": [],
+      "application_feed": "tech",
+      "expected_sources": 16
     },
     {
       "id": "sportsbook",
@@ -115,7 +119,10 @@
         "every_hours": 12,
         "health_url": "https://abet-jobs-scheduler.abetscrape.workers.dev/health"
       },
-      "manifest_artifact": "sportsbook-scrape-manifest-<run_id>"
+      "manifest_artifact": "sportsbook-scrape-manifest-<run_id>",
+      "application_feed": "sportsbook",
+      "expected_sources": 24,
+      "delivery_run_name_prefix": "sportsbook-deliver"
     },
     {
       "id": "sports_teams",
@@ -136,7 +143,7 @@
       "board": "https://misterplusev.github.io/job-radar/",
       "health": "https://misterplusev.github.io/job-radar/health.json",
       "coverage": "https://misterplusev.github.io/job-radar/coverage.json",
-      "local_checkout": "D:/abet_ops/sports_teams",
+      "local_checkout": "D:/abet/job-radar/sports_teams",
       "dashboard_url": "https://abet-dashboard.vercel.app/?section=jobs&tab=teams-jobs",
       "scheduler": {
         "type": "cloudflare-durable-object-alarm",
@@ -154,7 +161,9 @@
         "every_hours": 12
       },
       "manifest_artifact": "sports-teams-scrape-receipt",
-      "observed_crons": []
+      "observed_crons": [],
+      "application_feed": "teams",
+      "expected_sources": 152
     }
   ],
   "dashboard": {
@@ -169,5 +178,11 @@
     ],
     "project_id": "prj_akr4Q0Dq7t8Pnuf6JpkO5BAZry8z"
   },
-  "verification_scope": "Observed production routes, slots and receipt evidence. Refer to REVIEW_20261211.md for gaps. expected_crons is policy."
+  "verification_scope": "Check the latest two due UTC slots and inspect ingestion, provider, delivery and board receipts separately. See REPAIRS_20261212.md. No production GitHub crons.",
+  "application_marks": {
+    "table": "job_application_marks",
+    "scope": "user_id,feed,job_url",
+    "authentication": "app-core signed-in owner only",
+    "synchronizes_private_ledger": false
+  }
 }
