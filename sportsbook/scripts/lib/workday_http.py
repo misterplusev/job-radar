@@ -235,7 +235,9 @@ class WorkdayHTTP:
                 if not 200 <= status < 300:
                     self.logger({**fields, "decision": "terminal"})
                     response.raise_for_status()
-                    raise RuntimeError(f"Unexpected Workday HTTP {status}; redirect not followed")
+                    location = str(headers.get("Location") or "")
+                    kind = "maintenance" if "maintenance" in location.lower() else "redirect"
+                    raise WorkdayDeferred(f"Workday HTTP {status} {kind} on {method} offset={offset}, not followed")
                 self.logger({**fields, "decision": "success"})
                 return response
             delay = max(BACKOFF_SECONDS[min(attempt - 1, 3)] + self.jitter(), retry_after or 0)

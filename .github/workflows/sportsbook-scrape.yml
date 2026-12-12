@@ -84,15 +84,21 @@ jobs:
       WORKDAY_LISTINGS_ENABLED: '1'
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-      DISCORD_WEBHOOK_SPORTSBOOK: ${{ secrets.DISCORD_WEBHOOK_SPORTSBOOK }}
       GUSTO_RELAY_SSH_KEY: ${{ secrets.GUSTO_RELAY_SSH_KEY }}
     steps:
       - uses: actions/checkout@v4
+        with: {persist-credentials: false}
 
       - name: Install sportsbook scraper Python dependencies
         run: |
           mkdir -p sportsbook/data/logs sportsbook/data/runtime
           pip install --no-cache-dir -r sportsbook/scripts/requirements.txt
+
+      - name: Preload the digest-verified shared listing if still fresh
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python runtime/workday/preload_workday.py
 
       - name: Verify scraper syntax and imports
         run: |

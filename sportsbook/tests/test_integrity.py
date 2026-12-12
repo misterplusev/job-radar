@@ -45,3 +45,13 @@ class IntegrityTests(unittest.TestCase):
         body = post.call_args.kwargs["json"]
         self.assertLessEqual(body["started_at"], body["finished_at"])
         self.assertEqual(body["metadata"]["duration_ms"], r.duration_ms)
+
+    def test_detail_refusal_does_not_invalidate_a_verified_listing(self):
+        from lib.complete_listings import read_detail, full_listings
+        from lib.workday_http import WorkdayDeferred
+        from unittest.mock import Mock
+        client = Mock()
+        client.request.side_effect = WorkdayDeferred("HTTP 303")
+        self.assertIsNone(read_detail(client, "https://example.invalid/job/12"))
+        with self.assertRaises(WorkdayDeferred):
+            full_listings(client, "https://example.invalid/jobs", 20)

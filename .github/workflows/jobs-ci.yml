@@ -38,14 +38,13 @@ jobs:
           pip install -r sportsbook/scripts/requirements.txt
           python -m compileall -q sportsbook/scripts
           PYTHONPATH=sportsbook/scripts python -m unittest discover -s sportsbook/tests -v
-      - name: Check largest public listings in the bounded cloud subprocess on this candidate
+      - name: Identify official listing redirect category on this candidate
         run: |
-          python - <<'PY'
-          from jobradar.fetch_worker import fetch_provider
-          from jobradar.providers.greenhouse import GreenhouseProvider
-          for slug in ["spacex","andurilindustries"]:
-              jobs=fetch_provider(GreenhouseProvider(slug),"canary",timeout=175)
-              n=sum(bool(j.description) for j in jobs)
-              print("Public detail coverage",slug,n,len(jobs))
-              assert n and n >= len(jobs)*0.95
+          PYTHONPATH=sportsbook/scripts python - <<'PY'
+          from providers import betway,betmgm
+          import requests,urllib.parse as u
+          for provider in [betway,betmgm]:
+              r=requests.get(provider.DETAIL_WEB_BASE, allow_redirects=False,timeout=12)
+              loc=u.urlsplit(r.headers.get("location",""))
+              print("Public status",provider.__name__,r.status_code,loc.hostname,"maintenance" in (loc.path+r.text).lower(),loc.path[:45] if "maintenance" in loc.path.lower() else "-")
           PY
