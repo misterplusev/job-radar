@@ -43,28 +43,18 @@ jobs:
         if: github.ref == 'refs/heads/fix/jobs-integrity-20261211'
         run: |
           python - <<'PY'
-          import requests,re,json,sys
           from bs4 import BeautifulSoup
-          from urllib.parse import urlsplit,parse_qs
-          from concurrent.futures import ThreadPoolExecutor
-          data=requests.get("https://misterplusev.github.io/job-radar/team_jobs.json",timeout=25).json()
-          print("Board",list(data)[:12] if isinstance(data,dict) else len(data))
-          rows=data["jobs"] if isinstance(data,dict) else data
-          print('keys',list(rows[0])[:26])
-
-          checks={}
-          for j in rows:
-           if j.get('platform')=='applicantpro' and not j.get('description') and "clevelandbrowns" in j['url']:checks["browns"]=j['url']
-           if j.get('platform')=='ultipro' and len((j.get('description') or '').strip())<80:checks['ukg']=j['url']
-          s=BeautifulSoup(requests.get("https://www.tnse.com/join-our-team/",timeout=15).content,"html.parser")
-          link=s.select_one('a[href*="ShowJob="]')
-          if link:checks["true_north"]=link["href"]
-          for k,u in checks.items():
+          from urllib.parse import urlsplit
+          import requests,re
+          urls={"padres":"https://www.mlb.com/padres/team/career-opportunities","boston":"https://bostondynamics.com/careers/","rockwell":"https://www.rockwellautomation.com/en-us/careers.html","autostore":"https://www.autostoresystem.com/careers","browns":"https://clevelandbrowns.isolvedhire.com/jobs/1903521","hireology":"https://careers.hireology.com/sandiegopadres"}
+          for k,u in urls.items():
            try:
-            r=requests.get(u,timeout=16)
-            soup=BeautifulSoup(r.content,'html.parser')
-            print("DIAG",k,r.status_code,urlsplit(r.url).netloc,len(soup.get_text(strip=True)),len(soup.select('script[type="application/ld+json"]')))
-            print("FIELDS",k,[a.get_text(' ',strip=True)[:68] for a in soup.select('h1,h2')[:6]],[(t.name,t.get("id","")," ".join(t.get("class",[]))[:50],len(t.get_text(strip=True))) for t in soup.find_all(['td','div','section','article','main']) if len(t.get_text(strip=True))>280 and (t.get('id') or t.get('class'))][-7:])
-            if k=='browns':print('FIELDS','Browns public links',[(urlsplit(a['href']).netloc,a.get_text(' ',strip=True)[:42]) for a in soup.select('a[href]') if any(w in a.get_text(strip=True).lower() for w in ['apply','fellowship','more'])][:5])
-           except Exception as e:print('DIAG',k,type(e).__name__)
+            r=requests.get(u,timeout=12,allow_redirects=False)
+            print('DIAG',k,r.status_code,len(r.content),urlsplit(r.headers.get("location","")).netloc,urlsplit(r.headers.get("location","")).path[:76])
+            if r.status_code!=200:continue
+            s=BeautifulSoup(r.content,"html.parser")
+            links = [a.get('href') or a.get('src') or '' for a in s.select("a[href],iframe[src]") if re.search("job|career|workday|hireology|padres.*emplo",a.get('href') or a.get('src') or '',re.I)]
+            print("FIELDS",k,len(links),sum('/job/' in l for l in links),[urlsplit(l).netloc+urlsplit(l).path[:78] for l in links][:6],len(s.select('[data-qa-id=job-card]')))
+            if k=='browns':print("FIELDS",k,s.get_text(" ",strip=True)[:180],s.title.get_text(strip=True)[:70] if s.title else "")
+           except Exception as exc:print('DIAG',k,type(exc).__name__)
           PY
