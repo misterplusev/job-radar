@@ -9,10 +9,11 @@ for importer, modname, ispkg in pkgutil.iter_modules(__path__):
         continue
     module = importlib.import_module(f".{modname}", __package__)
     for name, cls in inspect.getmembers(module, inspect.isclass):
-        if name.endswith("Provider"):
-            try:
-                instance = cls()
-                if hasattr(instance, "company") and callable(getattr(instance, "scrape", None)):
-                    PROVIDERS.append(instance)
-            except Exception:
-                pass
+        if name.endswith("Provider") and cls.__module__ == module.__name__:
+            instance = cls()
+            if not getattr(instance, "company", "") or not callable(getattr(instance, "scrape", None)):
+                raise TypeError(f"Invalid provider {module.__name__}.{name}")
+            PROVIDERS.append(instance)
+
+if len(PROVIDERS) != 24 or len({p.company for p in PROVIDERS}) != 24:
+    raise RuntimeError("Expected exactly 24 distinct sportsbook providers")

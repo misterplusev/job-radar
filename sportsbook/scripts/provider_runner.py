@@ -7,8 +7,8 @@ import threading
 import time
 import uuid
 from lib.workday_http import source_budget
-from dataclasses import asdict, dataclass
-from datetime import datetime, timezone
+from dataclasses import asdict, dataclass, replace
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
@@ -34,6 +34,8 @@ class ProviderReceipt:
     # Only for status "blocked": when this source was last read successfully, and whether that is too old.
     last_verified_at: str | None = None
     blocked_stale: bool = False
+    started_at: str | None = None
+    finished_at: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -49,6 +51,7 @@ class _ProviderTask:
     def __init__(self, provider: Any, timeout_seconds: float):
         self.provider = provider
         self.name = str(getattr(provider, "company", provider.__class__.__name__))
+        self.started_utc = datetime.now(timezone.utc)
         self.started = time.monotonic()
         self.deadline = self.started + timeout_seconds
         self.finished: float | None = None
@@ -169,7 +172,9 @@ def run_providers(
     for index in range(len(tasks)):
         provider_jobs, receipt = results[index]
         jobs.extend(provider_jobs)
-        receipts.append(receipt)
+        start = tasks[index].started_utc
+        end = start + timedelta(milliseconds=receipt.duration_ms)
+        receipts.append(replace(receipt, started_at=start.isoformat(), finished_at=end.isoformat()))
     return ProviderRun(jobs=jobs, receipts=receipts)
 
 

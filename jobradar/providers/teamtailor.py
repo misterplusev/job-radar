@@ -45,7 +45,17 @@ class TeamtailorProvider(Provider):
             desc = BeautifulSoup(field("description"), "html.parser").get_text(" ", strip=True)
             posted = field("pubDate")
             date = parsedate_to_datetime(posted).astimezone(timezone.utc).isoformat() if posted else None
-            location = field("location") or field("city") or title.partition(" | ")[2]
+            locations = []
+            for loc in item.findall("{*}locations/{*}location"):
+                def part(key):
+                    return clean_ws(loc.findtext("{*}" + key))
+                label = ", ".join(dict.fromkeys(filter(None, (part("city"), part("country")))))
+                label = label or part("name") or clean_ws(loc.text)
+                if label and label not in locations:
+                    locations.append(label)
+            location = " / ".join(locations) or field("location") or field("city")
+            if not location and field("remoteStatus") == "fully":
+                location = "Remote"
             jobs[ident] = Job(company="Moove", title=title, url=url.split("?")[0].split("#")[0],
                               location=location or None, description=desc, posted_at=date,
                               source=self.source, provider_slug=self.slug, run_id=run_id)

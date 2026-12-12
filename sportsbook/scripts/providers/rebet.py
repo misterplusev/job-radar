@@ -7,7 +7,9 @@ from typing import List, Optional
 
 from lib.http import session
 from lib.text import clean_ws
-from providers.base import Job, SourceBlocked
+from providers.base import Job, SourceBlocked, ConfirmedEmptyJobs
+from bs4 import BeautifulSoup
+from urllib.parse import urljoin, urlsplit
 
 try:
     from curl_cffi import requests as curl_requests
@@ -53,15 +55,36 @@ RELAY_HOST_ED25519_KEY_B64 = (
     "AAAAC3NzaC1lZDI1NTE5AAAAIEltGat95gjakwAt6h411Z6FuVA8BUjeQXVettlNWXyo"
 )
 
-# Board page is server-rendered: one <li><a href="/postings/..."> per opening.
-LISTING_ANCHOR_RE = re.compile(
-    r'<a class="block hover:bg-gray-50" href="(/postings/[^"]+)">', re.S
-)
-TITLE_RE = re.compile(r"<h3[^>]*>(.*?)</h3>", re.S)
-LOCATION_RE = re.compile(
-    r'<p class="text-gray-500 flex">\s*<svg.*?</svg>\s*(.*?)</br>\s*</p>', re.S
-)
-TAG_RE = re.compile(r"<[^>]+>")
+def parse_board(page: str) -> List[Job]:
+    """Validate employer identity and every posting before allowing any closures."""
+    if _page_is_challenge(page):
+        raise SourceBlocked("Rebet returned a challenge")
+    soup = BeautifulSoup(page, "html.parser")
+    text = clean_ws(soup.get_text(" ", strip=True))
+    if "rebet" not in text.lower() or soup.select_one('a[rel~=next], a[href*="?page="]'):
+        raise ValueError("Wrong or paginated Rebet board")
+    jobs = {}
+    for a in soup.select('a[href*="/postings/"]'):
+        link = urlsplit(urljoin(BASE_URL, a["href"]))
+        if (link.scheme != "https" or link.netloc != "jobs.gusto.com" or
+                not re.fullmatch(r"/postings/rebet-[a-z0-9_-]+/?", link.path, re.I)):
+            raise ValueError("Unrecognized posting link on Rebet")
+        url = BASE_URL + link.path.rstrip("/")
+        heading = a.select_one('h3, h2, h4, [role=heading], [data-testid="job-title"]')
+        if not heading:
+            raise ValueError("Missing Rebet job heading")
+        title = clean_ws(heading.get_text(" ", strip=True))
+        loc = a.select_one('[data-testid="location"], p.text-gray-500.flex, [itemprop="jobLocation"]')
+        location = clean_ws(loc.get_text(" ", strip=True)) if loc else None
+        if not title or url in jobs:
+            raise ValueError("Missing title or duplicate Rebet posting")
+        jobs[url] = Job(company="Rebet", title=title, url=url, location=location,
+                        description_raw="", description_clean="", description="", ats="gusto")
+    if not jobs:
+        if re.search(r"no (?:current |open |available )?(?:positions|openings|jobs) (?:available|at this time|right now)", text, re.I):
+            return ConfirmedEmptyJobs()
+        raise ValueError("Rebet board has no verified postings or explicit empty state")
+    return list(jobs.values())
 
 
 def _page_is_challenge(page: str) -> bool:
@@ -150,7 +173,7 @@ def _fetch_via_browser() -> Optional[str]:
                     pass
                 html = page.content()
                 if not _page_is_challenge(html) and "/postings/" in html:
-                    print(f"[Rebet] browser lane OK on attempt {attempt}/2")
+                    print(f"[Rebet] browser received HTML, awaiting validation on attempt {attempt}/2")
                     return html
                 print(f"[Rebet] browser lane attempt {attempt}/2 blocked")
                 if _page_is_challenge(html):
@@ -226,7 +249,7 @@ def _fetch_via_relay() -> Optional[str]:
             continue
 
         if rc == 0 and page and not _page_is_challenge(page):
-            print(f"[Rebet] SSH relay OK on attempt {attempt}/3")
+            print(f"[Rebet] SSH relay received HTML, awaiting validation on attempt {attempt}/3")
             return page
 
         _RELAY_LAST_ERROR = f"rc={rc} len={len(page)} err={err[:160]}"
@@ -262,43 +285,4 @@ class RebetProvider:
                 f"({_RELAY_LAST_ERROR}) - see [Rebet] log lines above: " + BOARD_URL
             )
 
-        anchors = list(LISTING_ANCHOR_RE.finditer(page))
-        if not anchors:
-            raise RuntimeError(
-                "Rebet Gusto board returned 0 parsed postings - layout changed or "
-                "board emptied; refusing to report a silent empty: " + BOARD_URL
-            )
-        print(f"[Rebet] Found {len(anchors)} postings on Gusto")
-
-        jobs: List[Job] = []
-        for index, anchor in enumerate(anchors):
-            chunk_end = (
-                anchors[index + 1].start() if index + 1 < len(anchors) else len(page)
-            )
-            chunk = page[anchor.start():chunk_end]
-
-            title_match = TITLE_RE.search(chunk)
-            location_match = LOCATION_RE.search(chunk)
-            title = clean_ws(TAG_RE.sub("", title_match.group(1))) if title_match else ""
-            location = (
-                clean_ws(TAG_RE.sub("", location_match.group(1)))
-                if location_match
-                else None
-            )
-
-            jobs.append(
-                Job(
-                    company=self.company,
-                    title=title,
-                    url=BASE_URL + anchor.group(1),
-                    location=location,
-                    description_raw="",
-                    description_clean="",
-                    description="",
-                    posted_at=None,
-                    is_active=True,
-                    ats="gusto",
-                )
-            )
-
-        return jobs
+        return parse_board(page)

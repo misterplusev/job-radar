@@ -64,6 +64,8 @@ jobs:
     needs: resolve_slot
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    outputs:
+      health: ${{ steps.summary.outputs.health }}
     # Exact Playwright Chromium container used by abetco/sportsbook-jobs Dockerfile.
     # Only 2-3 of 24 providers need Chromium (DraftKings, Caesars, Rebet Lane 2);
     # the other providers run over plain HTTP/curl-cffi.
@@ -73,6 +75,7 @@ jobs:
       ABET_BASE_DIR: ${{ github.workspace }}/sportsbook
       ABET_JOBS_MANIFEST_PATH: ${{ github.workspace }}/sportsbook/data/runtime/latest_scrape_manifest.json
       ABET_JOBS_RUN_ID: ${{ github.run_id }}
+      ABET_SCHEDULER_SLOT: ${{ needs.resolve_slot.outputs.slot }}
       ABET_TRIGGER_SOURCE: ${{ needs.resolve_slot.outputs.trigger }}
       PYTHONUNBUFFERED: '1'
       PYTHONUTF8: '1'
@@ -101,17 +104,26 @@ jobs:
         run: python -u sportsbook/scripts/scrape.py
 
       - name: Print sanitized run manifest summary
+        id: summary
         if: ${{ always() }}
         run: |
           python - <<'PY'
-          import json
+          import json, os
           from pathlib import Path
           p = Path("sportsbook/data/runtime/latest_scrape_manifest.json")
           if not p.exists():
               print("[MANIFEST] not written")
-              raise SystemExit(0)
+              raise SystemExit(1)
           m = json.loads(p.read_text(encoding="utf-8"))
+          expected = m.get("providers_expected") or []
+          observed = [r.get("provider") for r in m.get("provider_receipts", [])]
+          if (len(expected) != 24 or len(set(expected)) != 24 or sorted(observed) != sorted(expected)
+                  or m.get("run_id") != os.environ["GITHUB_RUN_ID"] or not m.get("database_publish_ok")):
+              raise SystemExit("Missing provider or database receipts")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              print("health=" + ("healthy" if m.get("overall_status") == "healthy" else "degraded"), file=out)
           print(json.dumps({
+              "providers_blocked": m.get("providers_blocked", []),
               "overall_status": m.get("overall_status"),
               "jobs_collected": m.get("jobs_collected"),
               "jobs_published": m.get("jobs_published"),
@@ -130,7 +142,7 @@ jobs:
         with:
           name: sportsbook-scrape-manifest-${{ github.run_id }}
           path: sportsbook/data/runtime/latest_scrape_manifest.json
-          if-no-files-found: ignore
+          if-no-files-found: error
           retention-days: 7
 
   handoff_deliver:
@@ -158,3 +170,14 @@ jobs:
             -f "inputs[scheduler_slot]=${SLOT}" \
             -f "inputs[trigger_source]=${TRIGGER}"
           echo "Dispatched sportsbook-deliver.yml for slot=${SLOT} trigger=${TRIGGER}"
+
+  coverage:
+    needs: scrape
+    # Evaluate separately so verified postings still flow through the single authorized sender.
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require complete provider health
+        env:
+          HEALTH: ${{ needs.scrape.outputs.health }}
+        run: test "$HEALTH" = healthy

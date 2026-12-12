@@ -44,9 +44,8 @@ jobs:
           from jobradar.providers.teamtailor import _xml,http_get,BeautifulSoup
           item=next(i for i in _xml(http_get("https://careers.moove.io/jobs.rss").content).findall(".//{*}item") if "Autonomous" in i.findtext("title"))
           print("Moove fields",[(x.tag,(x.text or '')[:110]) for x in item][:16])
-          doc=BeautifulSoup(http_get(item.findtext("link")).content,"html.parser")
-          import json
-          for script in doc.select('script[type="application/ld+json"]'):
-              obj=json.loads(script.string)
-              if isinstance(obj,dict): print('Moove schema',list(obj),str(obj.get("jobLocation"))[:280])
+          print("Location tags", [(n.tag,(n.text or "").strip()[:45]) for n in item.find("{*}locations").iter()][:12])
+          from jobradar.providers.teamtailor import TeamtailorProvider
+          rows=TeamtailorProvider("moove").fetch("isolated")
+          print("Location coverage",len(rows),sum(bool(r.location) for r in rows))
           PY

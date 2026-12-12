@@ -58,7 +58,8 @@ def fetch_existing_jobs(sb_url: str, sb_key: str, company: str):
             headers=sb_headers(sb_key),
             params={
                 "company": f"eq.{company}",
-                "select": "url,title,location,is_active,posted_at,first_seen_at",
+                "select": "url,title,location,is_active,posted_at,first_seen_at,date_basis:source_payload->>date_basis",
+                "order": "id.asc",
                 "limit": limit,
                 "offset": offset,
             },
@@ -294,7 +295,7 @@ def _outbox_payload(job: dict) -> dict:
         "location": job.get("location"),
         "description": description,
         "ats": job.get("ats"),
-        "posted_at": job.get("posted_at"),
+        "posted_at": job.get("posted_at") if (job.get("source_payload") or {}).get("date_basis") == "employer" else None,
         "scraped_at": job.get("scraped_at"),
         "logo_url": f"{DISCORD_LOGO_BASE}/{logo}" if logo else None,
     }
@@ -499,6 +500,7 @@ def record_scrape_run(
     trigger_source: str | None = None,
     *,
     post=None,
+    receipt=None,
 ):
     body = {
         "provider": provider,
@@ -506,6 +508,11 @@ def record_scrape_run(
         "job_count": job_count,
         "trigger_source": resolve_trigger_source(trigger_source),
     }
+    if receipt is not None and receipt.started_at and receipt.finished_at:
+        body.update(started_at=receipt.started_at, finished_at=receipt.finished_at,
+                    metadata={"run_id": os.getenv("ABET_JOBS_RUN_ID"), "slot": os.getenv("ABET_SCHEDULER_SLOT"),
+                              "duration_ms": receipt.duration_ms, "detail_missing": receipt.detail_missing,
+                              "employer_index": receipt.employer_index, "last_verified_at": receipt.last_verified_at})
     if error_summary:
         body["error_summary"] = error_summary
     response = (post or requests.post)(
@@ -549,13 +556,67 @@ def record_provider_receipts(receipts, trigger_source: str, *, post=None) -> lis
                 + (f"{receipt.detail_cached} saved descriptions retained; {receipt.detail_refresh_deferred} refreshes deferred"
                    if receipt.detail_cached or receipt.detail_refresh_deferred else ""),
                 trigger_source,
-                post=post,
+                post=post, receipt=receipt,
             )
         except Exception as exc:
             message = f"{receipt.provider}: {type(exc).__name__}: {exc}"[:500]
             errors.append(message)
             print(f"[SCRAPE_RUN] receipt write failed: {message}", file=sys.stderr)
     return errors
+
+
+def draftkings_id(url):
+    match = re.match(r"^https://careers[.]draftkings[.]com/jobs/(jr[0-9]+)(?:/|$)", url or "", re.I)
+    return match[1].upper() if match else None
+
+
+def announced_draftkings(base, key):
+    """Only acknowledged deliveries can suppress a renamed requisition."""
+    result = set()
+    offset = 0
+    while True:
+        response = requests.get(f"{base}/rest/v1/{OUTBOX_TABLE}", headers=sb_headers(key),
+                                params={"select": "job_url", "company": "eq.DraftKings",
+                                        "discord_message_id": "not.is.null", "delivered_at": "not.is.null",
+                                        "limit": 500, "order": "id.asc", "offset": offset}, timeout=30)
+        response.raise_for_status()
+        rows = response.json()
+        if not rows:
+            return result
+        result.update(filter(None, (draftkings_id(row["job_url"]) for row in rows)))
+        offset += len(rows)
+
+
+def prepare_new(rows, prior, delivered):
+    """Keep original discovery times across employer URL edits and separate them from posting dates."""
+    existing = {r["url"]: r for r in prior}
+    aliases = {}
+    for url in sorted(existing):
+        req = draftkings_id(url)
+        if req:
+            aliases.setdefault(req, []).append(url)
+    result = []
+    for row in rows:
+        url = row["url"]
+        req = draftkings_id(url) if row["company"] == "DraftKings" else None
+        meta = row["source_payload"]
+        old = existing.get(url)
+        if req:
+            meta["requisition_id"] = req
+            meta["aliases"] = [link for link in aliases.get(req, []) if link != url]
+            if not old and meta["aliases"]:
+                old = min((existing[link] for link in meta["aliases"]), key=lambda r: r.get("first_seen_at") or "z")
+        if row.get("posted_at"):
+            meta["date_basis"] = "employer"
+        elif old:
+            row["posted_at"] = old.get("posted_at") or old.get("first_seen_at")
+            meta["date_basis"] = old.get("date_basis") or "legacy_unknown"
+        else:
+            row["posted_at"] = now_iso()
+            meta["date_basis"] = "discovery"
+        if url not in existing and req not in delivered:
+            result.append(row)
+    return result
 
 
 def publish_to_supabase(jobs: List[Job], *, confirmed_empty_companies=()):
@@ -577,28 +638,10 @@ def publish_to_supabase(jobs: List[Job], *, confirmed_empty_companies=()):
                 continue
             seen_urls.add(sj["url"])
             deduped.append(sj)
-        # A4 FIX 2026-10-07: providers that legitimately expose no posting date (Gusto,
-        # Ashby/Chalkboard, Bally's, ProphetX) had their new jobs silently dropped by the
-        # freshness gate — notify_new_jobs filters _is_recently_posted(None) -> False, so a
-        # brand-new Gusto job was never announced and kept posted_at NULL forever (289 rows).
-        # Per the operator's decision: mark the discovery timestamp as posted_at for genuinely
-        # new rows only. Never touch posted_at for rows that already exist.
-        # 2026-11-19: "never touch posted_at for rows that already exist" was not what the code did.
-        # Every row is sent with a posted_at key, so on the run after discovery a provider with no
-        # date sent posted_at = null and the upsert blanked the stamp written the run before
-        # (measured: DraftKings 67 of 67 active jobs, Bally's 52 of 54, Betway 26 of 30, Wynn 22 of 23
-        # with no date; Bally's only two dated jobs were the two found in the newest run).
-        # An existing row now keeps its stored date; if it has none it gets the time it was first seen.
-        stored_dates = {row.get("url"): (row.get("posted_at") or row.get("first_seen_at"))
-                        for row in existing_rows if row.get("url")}
-        for sj in deduped:
-            if sj.get("posted_at"):
-                continue
-            if sj["url"] not in existing_urls:
-                sj["posted_at"] = now_iso()
-            elif stored_dates.get(sj["url"]):
-                sj["posted_at"] = stored_dates[sj["url"]]
-        queue_new_jobs(sb_url, sb_key, [sj for sj in deduped if sj["url"] not in existing_urls])
+        check_alias = company == "DraftKings" and any(r["url"] not in existing_urls for r in deduped)
+        delivered = announced_draftkings(sb_url, sb_key) if check_alias and outbox_enabled() else set()
+        fresh = prepare_new(deduped, existing_rows, delivered)
+        queue_new_jobs(sb_url, sb_key, fresh)
         incomplete_existing = {job.url for job in company_jobs if job.detail_unavailable and job.url in existing_urls}
         full_rows = []
         listing_rows = []
@@ -615,7 +658,7 @@ def publish_to_supabase(jobs: List[Job], *, confirmed_empty_companies=()):
             if batch:
                 upsert_jobs(sb_url, sb_key, batch)
         jobs_published += len(deduped)
-        new_jobs.extend(job for job in deduped if job.get("url") not in existing_urls)
+        new_jobs.extend(fresh)
         # Only postings still marked active can newly disappear; rows that are
         # already closed are not sent for deactivation again. A stored row with no
         # is_active value is treated as active, as before.
