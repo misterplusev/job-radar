@@ -38,3 +38,33 @@ jobs:
           pip install -r sportsbook/scripts/requirements.txt
           python -m compileall -q sportsbook/scripts
           PYTHONPATH=sportsbook/scripts python -m unittest discover -s sportsbook/tests -v
+
+      - name: Verify employer response shapes without credentials
+        if: github.ref == 'refs/heads/fix/jobs-integrity-20261211'
+        run: |
+          python - <<'PY'
+          import requests,re,json,sys
+          from bs4 import BeautifulSoup
+          from urllib.parse import urlsplit,parse_qs
+          from concurrent.futures import ThreadPoolExecutor
+          data=requests.get("https://misterplusev.github.io/job-radar/team_jobs.json",timeout=25).json()
+          print("Board",list(data)[:12] if isinstance(data,dict) else len(data))
+          rows=data["jobs"] if isinstance(data,dict) else data
+          print('keys',list(rows[0])[:26])
+
+          checks={}
+          for j in rows:
+           if j.get('platform')=='applicantpro' and not j.get('description') and "clevelandbrowns" in j['url']:checks["browns"]=j['url']
+           if j.get('platform')=='ultipro' and len((j.get('description') or '').strip())<80:checks['ukg']=j['url']
+          s=BeautifulSoup(requests.get("https://www.tnse.com/join-our-team/",timeout=15).content,"html.parser")
+          link=s.select_one('a[href*="ShowJob="]')
+          if link:checks["true_north"]=link["href"]
+          for k,u in checks.items():
+           try:
+            r=requests.get(u,timeout=16)
+            soup=BeautifulSoup(r.content,'html.parser')
+            print("DIAG",k,r.status_code,urlsplit(r.url).netloc,len(soup.get_text(strip=True)),len(soup.select('script[type="application/ld+json"]')))
+            print("FIELDS",k,[a.get_text(' ',strip=True)[:68] for a in soup.select('h1,h2')[:6]],[(t.name,t.get("id","")," ".join(t.get("class",[]))[:50],len(t.get_text(strip=True))) for t in soup.find_all(['td','div','section','article','main']) if len(t.get_text(strip=True))>280 and (t.get('id') or t.get('class'))][-7:])
+            if k=='browns':print('FIELDS','Browns public links',[(urlsplit(a['href']).netloc,a.get_text(' ',strip=True)[:42]) for a in soup.select('a[href]') if any(w in a.get_text(strip=True).lower() for w in ['apply','fellowship','more'])][:5])
+           except Exception as e:print('DIAG',k,type(e).__name__)
+          PY
