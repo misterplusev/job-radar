@@ -1,0 +1,36 @@
+name: Repair missing robotics descriptions
+run-name: Robotics description repair ${{ inputs.action }}
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        type: choice
+        options: [preview, fill]
+        default: preview
+permissions: {contents: read}
+concurrency: {group: job-radar-pipeline, cancel-in-progress: false}
+jobs:
+  repair:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install -r requirements.txt
+      - name: Reconcile active blank descriptions only
+        env:
+          ACTION: ${{ inputs.action }}
+          JOBRADAR_MODULE: robotics
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: python -m jobradar.fill_text
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: description-receipt
+          path: description-receipt.json
+          if-no-files-found: error
+          retention-days: 7

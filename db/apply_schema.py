@@ -25,6 +25,9 @@ if sys.argv[1:] == ["--private-marks"]:
 elif sys.argv[1:] == ["--team-clock"]:
     SQL_PATH = Path(__file__).with_name("schema_team_queue_clock.sql")
     sql = SQL_PATH.read_text(encoding="utf-8")
+elif sys.argv[1:] == ["--robotics-text"]:
+    SQL_PATH = Path(__file__).with_name("schema_robotics_text.sql")
+    sql = SQL_PATH.read_text(encoding="utf-8")
 elif len(sys.argv) == 1:
     SQL_PATH = Path(__file__).resolve().parent / "schema_robotics.sql"
     sql = SQL_PATH.read_text(encoding="utf-8")
