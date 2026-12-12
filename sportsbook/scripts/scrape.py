@@ -607,7 +607,7 @@ def prepare_new(rows, prior, delivered):
             if not old and meta["aliases"]:
                 old = min((existing[link] for link in meta["aliases"]), key=lambda r: r.get("first_seen_at") or "z")
         if row.get("posted_at"):
-            meta["date_basis"] = "employer"
+            meta.setdefault("date_basis", "employer")
         elif old:
             row["posted_at"] = old.get("posted_at") or old.get("first_seen_at")
             meta["date_basis"] = old.get("date_basis") or "legacy_unknown"
