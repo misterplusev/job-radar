@@ -17,7 +17,13 @@ def summary(health, queues):
             return len(source[key]) if key in source else "unknown"
         lines.append(f"| {feed} | {len(module['warnings'])} | {count('failed')} | {count('repeated_empty')} | "
                      f"{queue.get('pending', 'unknown')} | {queue.get('unacknowledged_24h', 'unknown')} |")
-    lines += ["", "See the jobs-verification artifact for exact slots, age warnings and provider exceptions.",
+    lines += ["", "| Feed | Active | Blank descriptions | Unconfirmed over 24h |", "|---|---:|---:|---:|"]
+    for feed in ("robotics", "tech", "sports_teams", "sportsbook"):
+        counts = queues[feed].get("coverage", {})
+        values = [str(counts.get(k,"unknown")) for k in ("active","blank","unconfirmed_24h")]
+        lines.append("| " + feed + " | " + " | ".join(values) + " |")
+    lines += ["", "Blank means null or empty. Unconfirmed includes missing observation times. Counts overlap.",
+              "See the jobs-verification artifact for exact slots, age warnings and provider exceptions.",
               "Repeated empty employer boards require review. A failed source can retain active listings."]
     return "\n".join(lines)
 

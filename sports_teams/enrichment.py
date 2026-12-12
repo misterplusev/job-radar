@@ -92,8 +92,6 @@ def enrich(con, limit=250, seconds=900):
     rows = con.execute('''select * from team_jobs where is_active=1
         and (platform in ('teamworkonline','workday') or (length(trim(coalesce(description,''))) < 80
         and platform in ('aeg_kings','adp','bamboohr','bkse','icims','jazzhr','jobvite','paycor','paylocity','successfactors','applicantpro'))) and (detail_checked_at is null
-        or (platform='applicantpro' and detail_status='error' and url like 'https://stlcardinals.aaimtrack.com/jobs/%'
-            and detail_checked_at < '2026-12-12T16:28:00')
         or (coalesce(detail_status,'') not in ('success','forbidden','rate_limited') and detail_checked_at<=?)
         or (detail_status in ('forbidden','rate_limited') and detail_checked_at<=?)
         or (detail_status='success' and detail_checked_at<=?))

@@ -32,7 +32,11 @@ def fetch_provider(provider, run_id: str, timeout: int = 180):
             if line.startswith("[WORKDAY_HTTP] "):
                 print(line, file=sys.stderr, flush=True)
         if result.returncode:
-            raise RuntimeError(f"Provider subprocess failed: {result.stderr[-1200:]}")
+            # Surface the terminal cause before a truncated traceback in receipts.
+            from .diagnostics import safe_error
+            failure = (result.stderr or "").strip().splitlines()
+            summary = safe_error(failure[-1])[:800] if failure else f"exit code {result.returncode}"
+            raise RuntimeError(f"Provider subprocess failed: {summary}")
         if output_file.stat().st_size > 64 * 1024 * 1024:
             raise RuntimeError("Provider output exceeds 64 MiB safety limit")
         payload = json.loads(output_file.read_text(encoding="utf-8"))

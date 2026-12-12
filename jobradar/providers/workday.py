@@ -11,7 +11,7 @@ are requested only for missing text and never control listing retirement.
 import re
 import requests
 from urllib.parse import unquote
-import sys
+import os
 import time
 from datetime import datetime, timedelta, timezone
 from typing import List, Optional
@@ -102,6 +102,10 @@ class WorkdayProvider(Provider):
                         location=clean_ws(row.get("locationsText")) or None, source=self.source,
                         provider_slug=self.slug, run_id=run_id, scraped_at=observed_at,
                         posted_at=posted_from_relative(row.get("postedOn"), observed_at)) for row in rows]
+        if self.slug=="bostondynamics" and os.environ.get("BOSTON_EMPLOYER_SEARCH")=="1":
+            from .boston_careers import collect
+            with requests.Session() as session:
+                return collect(run_id,session)
         jobs: List[Job] = []
         seen = set()
         offset = 0

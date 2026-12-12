@@ -38,27 +38,3 @@ jobs:
           pip install -r sportsbook/scripts/requirements.txt
           python -m compileall -q sportsbook/scripts
           PYTHONPATH=sportsbook/scripts python -m unittest discover -s sportsbook/tests -v
-
-      - name: Verify employer response shapes without credentials
-        if: github.ref == 'refs/heads/fix/jobs-integrity-20261211'
-        run: |
-          python - <<'PY'
-          import requests,json,re
-          from bs4 import BeautifulSoup
-          u='https://api.smartrecruiters.com/v1/companies/WynnResorts/postings'
-          r=requests.get(u,params={"limit":2},timeout=15)
-          print("DIAG wynn",r.status_code)
-          if r.status_code==200:
-           d=r.json();print('DIAG wynn',list(d.keys()),d.get('totalFound'))
-           j=d['content'][0];print('FIELDS wynn',list(j.keys()),j['name'])
-           r=requests.get(u+'/'+j['id'],timeout=12)
-           print('DIAG wynn',r.status_code)
-           if r.status_code==200:
-            item=r.json()
-            print('FIELDS posting',list(item.keys()),item['id']==j['id'],item['name']==j['name'],[(a,len(str(b.get('text') or ''))) for a,b in item['jobAd']['sections'].items()])
-          r=requests.get('https://api.ashbyhq.com/posting-api/job-board/physicalintelligence',timeout=14)
-          print('DIAG pi',r.status_code)
-          if r.status_code==200:
-           for j in r.json()['jobs']:
-            if j['title']=='Research Internships':print('FIELDS pi',[(k,len(str(j.get(k) or ''))) for k in ('descriptionHtml','descriptionPlain')])
-          PY

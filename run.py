@@ -84,6 +84,7 @@ def _ingest_supabase() -> int:
         manifest["expected_providers"] = len(providers)
         all_jobs, failures, empty_providers = [], [], []
         verified_sources = set()
+        listing_only = set()
         for provider in providers:
             label = f"{provider.source}:{provider.provider_slug}"
             started = time.monotonic()
@@ -100,6 +101,12 @@ def _ingest_supabase() -> int:
                                    untitled_at_source=len(partial.untitled))
                     receipt["detail_note"] = (f"{len(retained)} exact same-source stored titles retained; "
                                               f"{unresolved} unresolved records")
+                if (label=="workday:bostondynamics" and jobs and
+                        all(job.run_id.endswith(":corporate") for job in jobs)):
+                    listing_only.add(("workday","bostondynamics"))
+                    receipt.update(listing_origin="bostondynamics.com/careers",closure_authority=False,
+                                   detail_note="Complete corporate search. Workday inventory and details unverified.")
+                    print(f"[BOSTON] {len(jobs)} official corporate listings. No Workday closure authority.")
                 all_jobs.extend(jobs)
                 if unresolved:
                     failures.append(label)
@@ -125,7 +132,8 @@ def _ingest_supabase() -> int:
                     identity = (provider.source, provider.provider_slug)
                     if not receipt["job_count"]:
                         empty_providers.append(identity)
-                    verified_sources.add(identity)
+                    if identity not in listing_only:
+                        verified_sources.add(identity)
             save()
         manifest["collected_jobs"] = len(all_jobs)
         if not all_jobs and failures:
@@ -136,7 +144,7 @@ def _ingest_supabase() -> int:
                 [job for job in all_jobs if (job.source,job.provider_slug) in verified_sources],
                 url_base,key)
             save()
-        manifest["publish"] = publish.publish(all_jobs, allow_deactivate=not failures,
+        manifest["publish"] = publish.publish(all_jobs, allow_deactivate=not failures and not listing_only,
                                              empty_providers=empty_providers, verified_sources=verified_sources,
                                              amazon_sources={(p.source,p.provider_slug) for p in providers
                                                              if p.source == "amazon"})

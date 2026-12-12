@@ -83,6 +83,24 @@ def source_window(module, now, fetch=read):
     return {"latest_rows":len(latest), "failed":failed, "repeated_empty":repeated, "warnings":warnings}
 
 
+def coverage(module, now, fetch=read):
+    """Aggregate reads only. Overlapping counts must never be added together."""
+    table = module["jobs_table"]
+    active = {"is_active":"eq.true", "select":"id"}
+    result = {}
+    for field, filters in [
+        ("active", {}),
+        ("blank", {"or":'(description.is.null,description.eq."")'}),
+        ("unconfirmed_24h", {"or":"(last_seen_at.is.null,last_seen_at.lt." +
+                            (now-timedelta(hours=24)).isoformat()+")"}),
+    ]:
+        count, _ = fetch(table, {**active, **filters})
+        result[field] = count
+    if max(result["blank"], result["unconfirmed_24h"]) > result["active"]:
+        raise ValueError("inconsistent coverage counts")
+    return result
+
+
 def main():
     report = {}
     registry = json.loads(Path(__file__).with_name("scrapers.json").read_text(encoding="utf-8"))
@@ -97,7 +115,12 @@ def main():
             source = source_window(modules[feed], now)
         except Exception as exc:
             source = {"warnings": ["provider_read_failed:" + type(exc).__name__]}
-        report[feed] = dict(result, source_window=source, checked_at=now.isoformat())
+        try:
+            quality = coverage(modules[feed], now)
+        except Exception as exc:
+            quality = {}
+            result["warnings"].append("coverage_read_failed:" + type(exc).__name__)
+        report[feed] = dict(result, source_window=source, coverage=quality, checked_at=now.isoformat())
         print(feed, json.dumps(report[feed]))
     Path("jobs-queue-health.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     return int(any(r["warnings"] or r["source_window"]["warnings"] for r in report.values()))

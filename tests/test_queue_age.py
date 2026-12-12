@@ -62,4 +62,28 @@ class QueueProof(unittest.TestCase):
         render = runpy.run_path(str(DOCS / "summarize_audit.py"))["summary"]
         feeds = ("robotics", "tech", "sports_teams", "sportsbook")
         text = render({"modules":[dict(id=f, warnings=[]) for f in feeds]}, {f:{} for f in feeds})
-        self.assertEqual(text.count("unknown"), 16)
+        self.assertEqual(text.count("unknown"), 28)
+
+    def test_description_and_observation_are_separate(self):
+        coverage = runpy.run_path(str(DOCS / "verify_queues.py"))["coverage"]
+        seen = []
+        def read(table, query):
+            self.assertEqual(table,"team_jobs")
+            self.assertEqual(query["select"],"id")
+            self.assertEqual(query["is_active"],"eq.true")
+            seen.append(query.get("or",""))
+            return (6,4,5)[len(seen)-1], []
+        counts = coverage(dict(jobs_table="team_jobs"), NOW, read)
+        self.assertEqual(counts,dict(active=6,blank=4,unconfirmed_24h=5))
+        self.assertIn("description.is.null",seen[1])
+        self.assertIn((NOW-timedelta(days=1)).isoformat(),seen[2])
+
+    def test_provider_error_receipt_contains_terminal_cause(self):
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        from jobradar.fetch_worker import fetch_provider
+        from jobradar.providers.workday import WorkdayProvider
+        response = SimpleNamespace(returncode=1,stderr="Traceback"+"x"*3000+"\nWorkdayChallenge: HTTP 429")
+        with patch("jobradar.fetch_worker.subprocess.run",return_value=response):
+            with self.assertRaisesRegex(RuntimeError, "failed: WorkdayChallenge: HTTP 429"):
+                fetch_provider(WorkdayProvider("autostore"),"test")
