@@ -46,6 +46,21 @@ def slot_warnings(scheduler, runs, now):
     return warnings
 
 
+def heartbeat_warnings(state, module, now):
+    warnings = []
+    if not isinstance(state.get("modules", {}).get(module), dict) or not state["modules"][module].get("slot"):
+        warnings.append("missing_module_receipt")
+    if not isinstance(state.get("paused"), bool) or not isinstance(state.get("overdue"), list):
+        warnings.append("incomplete_scheduler_status")
+    try:
+        tick = datetime.fromisoformat(state["last_scheduler_tick"].replace("Z", "+00:00"))
+        if not -60 <= (now-tick).total_seconds() <= 900:
+            warnings.append("invalid_scheduler_tick")
+    except (KeyError, TypeError, AttributeError, ValueError):
+        warnings.append("missing_scheduler_tick")
+    return warnings
+
+
 def inspect(registry,exe):
     report={'checked_at':datetime.now(timezone.utc).isoformat(),'read_only':True,'modules':[]}
     for m in registry['modules']:
@@ -91,6 +106,7 @@ def inspect(registry,exe):
                     relevant=[x for x in sh.get('overdue',[]) if x.startswith(m['id']) or x=='scheduler heartbeat']
                     r['scheduler_health']={'paused':sh.get('paused'),'last_scheduler_tick':sh.get('last_scheduler_tick'),
                                           'module':sh.get('modules',{}).get(m['id']),'overdue':relevant}
+                    r['warnings'].extend(heartbeat_warnings(sh, m['id'], datetime.now(timezone.utc)))
                     if sh.get('paused'):r['warnings'].append('scheduler_paused')
                     if relevant:r['warnings'].append('scheduler_overdue')
                 if m['id']=='sports_teams' and not h.get('latest_manifest'):

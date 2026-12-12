@@ -25,6 +25,7 @@ create table if not exists public.team_job_scrape_runs (
 create index if not exists team_job_runs_date_idx on public.team_job_scrape_runs(created_at desc);
 create table if not exists public.team_job_notifications (
  id bigserial primary key,url text not null unique,status text not null,
+ pending_since timestamptz default now(),
  delivered_at timestamptz
 );
 create table if not exists public.team_applications (

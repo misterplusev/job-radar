@@ -55,7 +55,8 @@ def reconcile(storage, max_age_days, *, apply=False, as_of=None):
             response = storage.request("PATCH", "team_job_notifications", returning=True, params={
                 "id":"in.(" + ",".join(str(int(i)) for i in batch) + ")",
                 "status":"eq." + previous, **protected,
-                "select":"id"}, json={"status":target})
+                "select":"id"}, json=({"status":target, "pending_since":now.isoformat()}
+                                    if target == "pending" else {"status":target}))
             changed.extend(row["id"] for row in response.json())
         report["changed_ids"][transition] = changed
     return report

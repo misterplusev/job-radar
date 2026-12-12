@@ -17,10 +17,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python docs/job-scrapers/verify_scrapers.py --out jobs-verification.json --strict
+      - name: Check aggregate queue age and recent acknowledgments
+        if: ${{ !cancelled() && github.ref == 'refs/heads/master' }}
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: python docs/job-scrapers/verify_queues.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: jobs-verification
-          path: jobs-verification.json
+          path: |
+            jobs-verification.json
+            jobs-queue-health.json
           if-no-files-found: error
           retention-days: 7
