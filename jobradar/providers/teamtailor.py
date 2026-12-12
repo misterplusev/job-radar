@@ -53,7 +53,7 @@ class TeamtailorProvider(Provider):
                 label = label or part("name") or clean_ws(loc.text)
                 if label and label not in locations:
                     locations.append(label)
-            location = " / ".join(locations) or field("location") or field("city")
+            location = " / ".join(locations) or field("location") or field("city") or title.partition(" | ")[2]
             if not location and field("remoteStatus") == "fully":
                 location = "Remote"
             jobs[ident] = Job(company="Moove", title=title, url=url.split("?")[0].split("#")[0],

@@ -69,6 +69,15 @@ create table if not exists team_job_scrape_runs (
 """
 
 
+def description_totals(jobs):
+    # Keep without_description as the original under-80 compatibility counter.
+    lengths = [len((j.get('description') or '').strip()) for j in jobs]
+    blank = lengths.count(0)
+    short = sum(0 < length < 80 for length in lengths)
+    return {'blank_descriptions': blank, 'short_descriptions': short,
+            'without_description': blank + short, 'described_jobs': len(lengths) - blank - short}
+
+
 def now():
     return datetime.now(timezone.utc).isoformat()
 
@@ -321,7 +330,7 @@ def main():
         'totals':{'providers':len(results),'successful':len(results)-failed,'failed':failed,'active_jobs':len(jobs),'new':new,'updated':updated,'closed':closed,
                   # Every source type, not only the two whose detail pages are fetched (details.missing_descriptions).
                   # The status above is about listings and delivery; this count sits beside it on the board.
-                  'without_description':sum(len((j.get('description') or '').strip())<80 for j in jobs)},
+                  **description_totals(jobs)},
         'persistence':'supabase' if cloud else 'sqlite','trigger':args.trigger,
         'scheduler_slot':os.environ.get('JOBRADAR_SCHEDULER_SLOT',''),
         'github_run_id':os.environ.get('GITHUB_RUN_ID','')}

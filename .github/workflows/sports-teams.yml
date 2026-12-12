@@ -126,7 +126,7 @@ jobs:
           if evidence.exists():shutil.copytree(evidence,out/'verification-20261111',dirs_exist_ok=True)
           m=json.loads(Path('data/runtime/latest_scrape_manifest.json').read_text())
           delivery='${{ steps.delivery.outcome }}'
-          health={'service':'abet-sports-teams-jobs','runtime':'github-actions','status':m['overall_status'] if delivery=='success' else 'degraded','last_run_end':m['generated_at'],'notifications_paused':False,'delivery_status':delivery,'schedule':{'owner':'cloudflare-durable-object-alarm','minute_utc':23,'timezone':'UTC','health_url':'https://abet-jobs-scheduler.abetscrape.workers.dev/health'},'latest_manifest':m}
+          health={'service':'abet-sports-teams-jobs','runtime':'github-actions','status':m['overall_status'] if delivery=='success' else 'degraded','last_run_end':m['generated_at'],'notifications_paused':False,'delivery_status':delivery,'schedule':{'owner':'cloudflare-durable-object-alarm','hours_utc':[10,22],'minute_utc':23,'timezone':'UTC','health_url':'https://abet-jobs-scheduler.abetscrape.workers.dev/health'},'latest_manifest':m}
           out.joinpath('health.json').write_text(json.dumps(health,indent=2))
           PY
       - uses: actions/configure-pages@v5
