@@ -38,13 +38,3 @@ jobs:
           pip install -r sportsbook/scripts/requirements.txt
           python -m compileall -q sportsbook/scripts
           PYTHONPATH=sportsbook/scripts python -m unittest discover -s sportsbook/tests -v
-      - name: Identify official listing redirect category on this candidate
-        run: |
-          PYTHONPATH=sportsbook/scripts python - <<'PY'
-          from providers import betway,betmgm
-          import requests,urllib.parse as u
-          for provider in [betway,betmgm]:
-              r=requests.get(provider.DETAIL_WEB_BASE, allow_redirects=False,timeout=12)
-              loc=u.urlsplit(r.headers.get("location",""))
-              print("Public status",provider.__name__,r.status_code,loc.hostname,"maintenance" in (loc.path+r.text).lower(),loc.path[:45] if "maintenance" in loc.path.lower() else "-")
-          PY

@@ -113,7 +113,7 @@ jobs:
       - name: Prepare live board and health receipt
         run: |
           python - <<'PY'
-          import json, shutil
+          import json, shutil, os
           from pathlib import Path
           out=Path('out');out.mkdir(exist_ok=True)
           out.joinpath('index.html').write_text(Path('board/live.html').read_text().replace('api/health','health.json'))
@@ -125,8 +125,8 @@ jobs:
           evidence=Path('verification-20261111')
           if evidence.exists():shutil.copytree(evidence,out/'verification-20261111',dirs_exist_ok=True)
           m=json.loads(Path('data/runtime/latest_scrape_manifest.json').read_text())
-          delivery='${{ steps.delivery.outcome }}'
-          health={'service':'abet-sports-teams-jobs','runtime':'github-actions','status':m['overall_status'] if delivery=='success' else 'degraded','last_run_end':m['generated_at'],'notifications_paused':False,'delivery_status':delivery,'schedule':{'owner':'cloudflare-durable-object-alarm','hours_utc':[10,22],'minute_utc':23,'timezone':'UTC','health_url':'https://abet-jobs-scheduler.abetscrape.workers.dev/health'},'latest_manifest':m}
+          delivery='paused' if os.environ.get('NOTIFICATIONS_PAUSED')!='0' else '${{ steps.delivery.outcome }}'
+          health={'service':'abet-sports-teams-jobs','runtime':'github-actions','status':m['overall_status'] if delivery=='success' else 'degraded','last_run_end':m['generated_at'],'notifications_paused':os.environ.get("NOTIFICATIONS_PAUSED")!="0",'delivery_status':delivery,'schedule':{'owner':'cloudflare-durable-object-alarm','hours_utc':[10,22],'minute_utc':23,'timezone':'UTC','health_url':'https://abet-jobs-scheduler.abetscrape.workers.dev/health'},'latest_manifest':m}
           out.joinpath('health.json').write_text(json.dumps(health,indent=2))
           PY
       - uses: actions/configure-pages@v5
@@ -204,6 +204,6 @@ jobs:
           m=json.loads(Path('data/runtime/latest_scrape_manifest.json').read_text())
           print(json.dumps(m['totals']))
           if m['runtime_status']!='healthy':raise SystemExit('Source failures: see published health receipt')
-          if m['career_link_audit_status']!='verified':print('::warning::Career-link audit remains partial; see coverage.json. Overall health remains degraded until all links are proved.')
+          if m['career_link_audit_status']!='verified':raise SystemExit('Career-link audit incomplete, see coverage.json')
           if '${{ steps.delivery.outcome }}'!='success':raise SystemExit('Delivery incomplete; unsent jobs remain queued')
           PY
