@@ -9,6 +9,7 @@ from typing import List, Optional
 
 from ..models import Job, clean_ws, now_iso
 from .base import Provider, http_get
+from ..observations import PartialBoard
 from .names import board_company
 
 API = "https://api.lever.co/v0/postings/{slug}?mode=json"
@@ -27,11 +28,22 @@ class LeverProvider(Provider):
             raise ValueError("Lever returned an invalid posting list")
         company = board_company(self.slug)
         jobs: List[Job] = []
+        seen_urls, seen_ids = set(), set()
+        rejected = 0
         for p in data:
+            if not isinstance(p, dict):
+                rejected += 1
+                continue
             title = clean_ws(p.get("text"))
             url = p.get("hostedUrl") or p.get("applyUrl") or ""
-            if not title or not url:
-                raise ValueError("Posting missing title or URL; observation is incomplete")
+            ident = str(p.get("id") or "").strip()
+            if (not title or not isinstance(url, str) or not url.strip()
+                    or url in seen_urls or (ident and ident in seen_ids)):
+                rejected += 1
+                continue
+            seen_urls.add(url)
+            if ident:
+                seen_ids.add(ident)
             loc = clean_ws((p.get("categories") or {}).get("location"))
             if self.content:
                 desc = clean_ws(p.get("descriptionPlain") or p.get("description"))
@@ -44,6 +56,8 @@ class LeverProvider(Provider):
                             run_id=run_id, remote=("remote" in (loc or "").lower()) or None,
                             posted_at=posted_from_ms(p.get("createdAt")),
                             scraped_at=now_iso()))
+        if rejected:
+            raise PartialBoard(jobs, [], rejected)
         return jobs
 
 

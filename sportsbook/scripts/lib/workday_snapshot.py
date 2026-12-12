@@ -1,6 +1,7 @@
 """Read a fresh, verified public-careers snapshot. Failure falls back to the normal provider."""
 from datetime import datetime, timezone
 import gzip
+import hashlib
 from io import BytesIO
 import json
 import os
@@ -48,7 +49,10 @@ def _fetch(path):
                 body.write(chunk)
                 if body.tell() > 3_000_000:
                     raise ValueError("Workday download exceeds budget")
-            return _unpack(body.getvalue())
+            raw = body.getvalue()
+            if len(raw) != latest["size"] or latest.get("digest") != "sha256:" + hashlib.sha256(raw).hexdigest():
+                raise ValueError("Unverified Workday release asset")
+            return _unpack(raw)
 
 
 def board(host, tenant, site):
@@ -61,7 +65,7 @@ def board(host, tenant, site):
         if _cache[0] != key or time.monotonic() >= _cache[1]:
             try:
                 value = _fetch(path)
-            except (OSError, ValueError, requests.RequestException) as exc:
+            except (OSError, EOFError, ValueError, TypeError, requests.RequestException) as exc:
                 print(f"[WORKDAY_SNAPSHOT] unavailable: {type(exc).__name__}", flush=True)
                 value = None
             _cache = (key, time.monotonic() + 120, value)

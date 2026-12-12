@@ -57,13 +57,14 @@ def main():
     except PartialBoard as partial:
         payload = {"observation": "partial", "jobs": [j.to_row() for j in partial.jobs],
                    "untitled": [j.to_row() for j in partial.untitled], "rejected": partial.rejected}
-    # The publisher needs the cleaned text once. Keep the bounded subprocess output
-    # for large boards under 64 MiB without sending two additional copies per row.
-    if isinstance(payload, list) and request["source"] in ("greenhouse", "ashby"):
-        for row in payload:
-            if row.get("description"):
-                row.pop("description_raw", None)
-                row.pop("description_clean", None)
+    # Partial and complete boards share the same bounded transfer budget.
+    if request["source"] in ("greenhouse", "ashby", "lever"):
+        groups = (payload,) if isinstance(payload, list) else (payload["jobs"], payload["untitled"])
+        for rows in groups:
+            for row in rows:
+                if row.get("description"):
+                    row.pop("description_raw", None)
+                    row.pop("description_clean", None)
     Path(sys.argv[2]).write_text(json.dumps(payload), encoding="utf-8")
 
 
