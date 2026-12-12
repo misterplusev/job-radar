@@ -38,3 +38,24 @@ jobs:
           pip install -r sportsbook/scripts/requirements.txt
           python -m compileall -q sportsbook/scripts
           PYTHONPATH=sportsbook/scripts python -m unittest discover -s sportsbook/tests -v
+
+      - name: Confirm original employer link and new Shield catalog without credentials
+        if: github.ref == 'refs/heads/fix/jobs-integrity-20261211'
+        run: |
+          python - <<'PY'
+          import requests
+          from bs4 import BeautifulSoup
+          from urllib.parse import urlparse
+          from jobradar.providers.ashby import AshbyProvider
+          from jobradar.fetch_worker import fetch_provider
+          site=requests.get('https://shield.ai/careers/',timeout=20)
+          links = {a.get('href','').rstrip('/') for a in BeautifulSoup(site.content,'html.parser').select('a[href]') if urlparse(a['href']).hostname=='jobs.ashbyhq.com'}
+          print("Shield careers",site.status_code,sorted({urlparse(x).path.split('/')[1] for x in links}))
+          slug='shield'
+          if links:
+              assert len({urlparse(x).path.split('/')[1] for x in links}) == 1
+              slug=urlparse(next(iter(links))).path.split('/')[1]
+          rows=fetch_provider(AshbyProvider(slug),'read-only')
+          print('Shield Ashby',slug,'jobs',len(rows),'unique',len({j.url for j in rows}),'described',sum(bool(j.description) for j in rows),'dated',sum(bool(j.posted_at) for j in rows))
+          assert rows and len(rows)==len({j.url for j in rows}) and all(j.title and j.url.startswith('https://jobs.ashbyhq.com/'+slug+'/') for j in rows)
+          PY
