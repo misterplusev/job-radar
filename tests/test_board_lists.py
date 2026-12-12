@@ -28,6 +28,20 @@ class BoardLists(unittest.TestCase):
     def test_no_tech_company_is_in_the_robotics_list(self):
         self.assertEqual(sorted(set(slugs()) & (TECH_COMPANIES | set(STRICT_TITLE_ONLY_COMPANIES))), [])
 
+    def test_shield_migration_and_new_autonomy_employers(self):
+        from jobradar.providers import build_providers
+        from jobradar.providers.names import board_company
+        from jobradar.relevance import is_relevant
+        providers = build_providers(json.loads((ROOT / "config" / "targets.json").read_text()))
+        sources = {(p.source, p.provider_slug) for p in providers}
+        self.assertIn(("ashby","shield"), sources)
+        self.assertNotIn(("lever","shieldai"), sources)
+        self.assertEqual(board_company("shield"), "Shield AI")
+        for name in ("Gatik", "Corvus Robotics", "Shield AI", "Shield"):
+            self.assertTrue(is_relevant("Program Manager, Operations Readiness", company=name))
+            self.assertFalse(is_relevant("Sales", company=name))
+        self.assertTrue(is_relevant("Autonomous Vehicle Operations Supervisor", company="Moove"))
+
     def test_no_company_is_listed_twice(self):
         listed = slugs()
         self.assertEqual(sorted(s for s in set(listed) if listed.count(s) > 1), [])

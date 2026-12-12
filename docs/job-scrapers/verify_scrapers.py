@@ -103,7 +103,9 @@ def inspect(registry,exe):
                 if m.get('scheduler',{}).get('type')=='cloudflare-durable-object-alarm':
                     scheduler_url=m['scheduler'].get('health_url',m['health'])
                     sh=h if scheduler_url==m['health'] else public_json(scheduler_url)
-                    relevant=[x for x in sh.get('overdue',[]) if x.startswith(m['id']) or x=='scheduler heartbeat']
+                    # An alarm or database warning applies to every feed.
+                    prefixes=tuple(x['id'] for x in registry['modules'] if x['id'] != m['id'])
+                    relevant=[x for x in sh.get('overdue',[]) if not x.startswith(prefixes)]
                     r['scheduler_health']={'paused':sh.get('paused'),'last_scheduler_tick':sh.get('last_scheduler_tick'),
                                           'module':sh.get('modules',{}).get(m['id']),'overdue':relevant}
                     r['warnings'].extend(heartbeat_warnings(sh, m['id'], datetime.now(timezone.utc)))

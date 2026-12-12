@@ -17,7 +17,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python docs/job-scrapers/verify_scrapers.py --out jobs-verification.json --strict
-      - name: Check aggregate queue age and recent acknowledgments
+      - name: Check queue age, acknowledgments and provider windows
         if: ${{ !cancelled() && github.ref == 'refs/heads/master' }}
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}

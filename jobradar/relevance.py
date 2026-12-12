@@ -6,26 +6,11 @@ WHAT THIS GATES
     Browse-All view and nothing is lost. This module decides what gets
     announced to #robotics-jobs.
 
-WHY IT EXISTS
-    The robotics target list deliberately includes big-tech boards (anthropic,
-    databricks, stripe, coinbase, figma, airbnb, robinhood, ramp, openai) for
-    their autonomy teams, but `publish.py` announced EVERY newly-seen URL from
-    those boards. Result: ~4k pure-tech postings per scrape cycle landing in a
-    robotics channel. Storage was never wrong; only the announce was.
-
-LOGIC — DENY-beats-ALLOW, biased toward rejecting
-    1. NEGATIVE title hit                      -> reject
-    2. STRONG robotics title hit               -> accept
-    3. WEAK robotics title hit + strict
-       robotics corroboration in the text     -> accept
-    4. otherwise                               -> reject
-
-    A false accept is the reported bug; a false reject only means a real role
-    stays on the board and is not pinged. So the bar for acceptance is high.
-
-    Boards fetched with content=false (see targets.json `_resource_note` —
-    andurilindustries) carry NO description, so those roles are accepted on a
-    STRONG title match only. That is intentional: fail closed on announcements.
+Verified autonomy employers qualify after the title exclusions. Mixed
+boards, including Moove, need a strong robotics title or a corroborated
+weaker signal. The separate tech boards moved out on November 19.
+Descriptions are requested when available. Missing text cannot confirm a
+weak match. This filter never changes the database inventory.
 """
 from __future__ import annotations
 
@@ -203,13 +188,14 @@ STRICT_TITLE_ONLY_COMPANIES = frozenset({
 # the business/service-role filter, and it carries the internship rule), and
 # everything else is announced. Storage was never filtered and still is not.
 #
-# Excluded on purpose: the nine pure-software seed boards above (they are in
-# targets.json only for their autonomy teams) and the mixed megacorps
+# Excluded on purpose: the nine pure-software seed boards above (now in
+# the dedicated tech feed) and the mixed megacorps
 # amazon / rockwellautomation / lgelectronics, whose boards are mostly
 # off-topic consumer-and-enterprise roles.
 # --------------------------------------------------------------------------- #
 ROBOTICS_NATIVE = frozenset({
     # AV / self-driving
+    "gatik", "corvusrobotics", "shield",
     "waymo", "nuro", "motional", "kodiak", "kodiakrobotics", "zoox", "waabi", "wayve",
     "torcrobotics", "maymobility", "pronto", "oxa", "weride",
     "toyotaresearchinstitute",

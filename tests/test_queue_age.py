@@ -35,3 +35,14 @@ class QueueProof(unittest.TestCase):
         self.assertFalse(heartbeat(state, "tech", NOW))
         state["last_scheduler_tick"] = (NOW - timedelta(minutes=16)).isoformat()
         self.assertIn("invalid_scheduler_tick", heartbeat(state, "tech", NOW))
+
+    def test_zero_recheck_is_separate_from_delivery_health(self):
+        window = runpy.run_path(str(DOCS / "verify_queues.py"))["source_window"]
+        cfg = dict(id="robotics", runs_table="robotics_job_scrape_runs", expected_sources=1)
+        rows = [dict(provider="old:board", status="success", job_count=0, created_at=NOW.isoformat())]*2
+        result = window(cfg, NOW, lambda *a: (2, rows))
+        self.assertEqual(result["repeated_empty"], ["old:board"])
+        self.assertIn("check_empty_employer_board_for_move", result["warnings"])
+        rows[0] = dict(rows[0], provider="new:board", job_count=22)
+        self.assertEqual(window(cfg, NOW, lambda *a: (2, rows))["warnings"], [])
+        self.assertIn("stale_or_mixed_provider_window", window(cfg, NOW+timedelta(hours=14), lambda *a:(2, rows))["warnings"])

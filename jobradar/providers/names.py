@@ -64,6 +64,7 @@ BOARD_NAMES = {
     "picklerobot": "Pickle Robot",
     "ambirobotics": "Ambi Robotics",
     # --- ashby ---
+    "shield": "Shield AI",
     "ramp": "Ramp",
     "openai": "OpenAI",
     "wayve": "Wayve",

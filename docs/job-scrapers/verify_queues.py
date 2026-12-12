@@ -19,18 +19,18 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def read(table, params):
-    # Only one timestamp and an exact count. Never request the message, URL, ID or payload.
+def read(table, params, limit=1):
+    # Queue checks use one timestamp and a count. Source checks use bounded run metadata only.
     host = os.environ["SUPABASE_URL"].rstrip("/")
     if host != "https://alxgteasytezekyunyjk.supabase.co":
         raise ValueError("Unexpected database")
     key = os.environ["SUPABASE_SERVICE_ROLE_KEY"]
-    req = Request(host + "/rest/v1/" + table + "?" + urlencode(dict(params, limit=1)),
+    req = Request(host + "/rest/v1/" + table + "?" + urlencode(dict(params, limit=limit)),
                   headers={"apikey": key, "Authorization": "Bearer " + key, "Prefer": "count=exact"})
     with build_opener(NoRedirect()).open(req, timeout=20) as resp:
         count = int(resp.headers["Content-Range"].split("/")[-1])
         rows = json.load(resp)
-    if count < 0 or len(rows) != min(count, 1):
+    if count < 0 or len(rows) != min(count, limit):
         raise ValueError("Unconfirmed count")
     return count, rows
 
@@ -58,18 +58,49 @@ def inspect(feed, now, fetch=read):
     return {"pending": pending, "oldest_pending_seconds": age, "unacknowledged_24h": missing, "warnings": warnings}
 
 
+def source_window(module, now, fetch=read):
+    """Keep a count-based comparison distinct from an exact scheduled run receipt."""
+    n = module["expected_sources"]
+    table = module["runs_table"]
+    stamp = "started_at" if module["id"] == "sportsbook" else "created_at"
+    _, rows = fetch(table, {"select": "provider,status,job_count," + stamp, "order": "id.desc"}, 2*n)
+    latest = rows[:n]
+    warnings = []
+    if len({row["provider"] for row in latest}) != n:
+        warnings.append("provider_window_incomplete")
+    times = [datetime.fromisoformat(row[stamp].replace("Z","+00:00")) for row in latest]
+    if not times or now-max(times) > timedelta(hours=13) or max(times)-min(times) > timedelta(hours=1):
+        warnings.append("stale_or_mixed_provider_window")
+
+    def empty(batch):
+        return {r["provider"] for r in batch if r["status"] in ("empty","success") and r["job_count"] == 0}
+    repeated = sorted(empty(latest) & empty(rows[n:]))
+    failed = sorted(r["provider"] for r in latest if r["status"] not in ("success", "empty"))
+    if failed:
+        warnings.append("unverified_sources")
+    if repeated and module["id"] in ("robotics", "tech"):
+        warnings.append("check_empty_employer_board_for_move")
+    return {"latest_rows":len(latest), "failed":failed, "repeated_empty":repeated, "warnings":warnings}
+
+
 def main():
     report = {}
+    registry = json.loads(Path(__file__).with_name("scrapers.json").read_text(encoding="utf-8"))
+    modules = {m["id"]: m for m in registry["modules"]}
     for feed in TABLES:
         now = datetime.now(timezone.utc)
         try:
             result = inspect(feed, now)
         except Exception as exc:
             result = {"warnings": ["queue_read_failed:" + type(exc).__name__]}
-        report[feed] = dict(result, checked_at=now.isoformat())
+        try:
+            source = source_window(modules[feed], now)
+        except Exception as exc:
+            source = {"warnings": ["provider_read_failed:" + type(exc).__name__]}
+        report[feed] = dict(result, source_window=source, checked_at=now.isoformat())
         print(feed, json.dumps(report[feed]))
     Path("jobs-queue-health.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    return int(any(r["warnings"] for r in report.values()))
+    return int(any(r["warnings"] or r["source_window"]["warnings"] for r in report.values()))
 
 
 if __name__ == "__main__":

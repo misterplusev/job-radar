@@ -39,7 +39,6 @@
   "lever": [
     "zoox",
     "waabi",
-    "shieldai",
     "anybotics",
     "dexterity",
     "brightmachines",
@@ -50,7 +49,9 @@
     "picklerobot",
     "ambirobotics"
   ],
+  "_shield_migration": "Official https://shield.ai/careers/ linked to jobs.ashbyhq.com/shield on December 12. The prior Lever board repeatedly returned an empty list.",
   "ashby": [
+    "shield",
     "wayve",
     "corvus-robotics",
     "1x",
