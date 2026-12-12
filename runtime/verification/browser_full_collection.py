@@ -46,6 +46,12 @@ def challenged(text):
     text=text.lower()
     return ('security check' in text and 'enable javascript and cookies' in text) or any(s in text for s in ('verify you are human','request is being verified'))
 
+def unavailable(text):
+    body = " ".join(text.lower().split())
+    return ("workday is currently unavailable" in body or
+            ("experiencing a service interruption" in body and "workday" in body))
+
+
 def acceptance_ok(report,expected):
     return (len(report['sources'])==expected and all(s['complete'] for s in report['sources'])
             and report['cleanup']['passed'] and report['cleanup']['remaining_owned_processes']==0
@@ -93,7 +99,12 @@ def main():
                     until=min(source_deadline,time.monotonic()+25)
                     while len(responses)<=cursor and time.monotonic()<until:
                         page.wait_for_timeout(200)
-                        if challenged(page.locator('body').inner_text(timeout=3000)):
+                        body = page.locator('body').inner_text(timeout=3000)
+                        if unavailable(body):
+                            item['failure_class']='service_interruption'
+                            raise IncompleteListing('Workday service interruption, no inventory established')
+                        if challenged(body):
+                            item['failure_class']='access_challenge'
                             blocked.add(source['host']);raise IncompleteListing('Browser security challenge; no interaction or retry')
                     if len(responses)<=cursor:raise IncompleteListing('No native listing response before deadline')
                     record=responses[cursor]
@@ -105,6 +116,13 @@ def main():
                     if time.monotonic()>deadline or requests_count[0]>=2000:raise IncompleteListing('Global budget exhausted')
                     response=page.goto(source['url'],wait_until='domcontentloaded',timeout=35000)
                     item['page_status']=response.status if response else None
+                    if response and response.status in (403,429):
+                        blocked.add(source['host'])
+                        item['failure_class']='access_refused'
+                        raise IncompleteListing(f'Official board returned HTTP {response.status}, no retry')
+                    if response and response.status >= 400:
+                        item['failure_class']='page_error'
+                        raise IncompleteListing(f'Official board HTTP {response.status}')
                     cursor=0
                     while True:
                         if time.monotonic()>=source_deadline:raise IncompleteListing('Source deadline exhausted')

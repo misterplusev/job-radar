@@ -38,6 +38,12 @@ def previous(jobs, at="2026-11-18T10:00:00+00:00"):
 
 
 class ListingSkips(unittest.TestCase):
+    def test_service_interruption_with_http_200_is_not_a_listing(self):
+        self.assertTrue(collector.unavailable("Workday is currently unavailable."))
+        self.assertTrue(collector.unavailable("Workday   is currently UNAVAILABLE"))
+        self.assertFalse(collector.unavailable("Workday Analyst - 2 positions"))
+        self.assertFalse(collector.unavailable("No jobs match your search"))
+
     def test_untitled_posting_is_skipped_and_listing_completes(self):
         listing = collector.Listing()
         listing.accept({"total": 4, "jobPostings": [posting(1), posting(2, title="")]}, 0)
