@@ -22,7 +22,7 @@ from pathlib import Path
 
 # Support the existing sports_teams working directory and its standalone tests.
 sys.path.append(str(Path(__file__).resolve().parents[1]))
-from jobradar.workday_http import WorkdayHTTP, is_workday_read
+from jobradar.workday_http import WorkdayHTTP, is_workday_read, retry_after_seconds
 
 from providers import nba, nfl, teamwork, teamwork_vertical, adp, ultipro, official_ats
 
@@ -68,10 +68,12 @@ class BoundedSession(requests.Session):
             else:
                 if not retryable or response.status_code not in (429, 500, 502, 503, 504) or attempt == 2:
                     return response
-                try:
-                    delay = max(delay, min(30, int(response.headers.get('Retry-After', delay))))
-                except (TypeError, ValueError):
-                    pass
+                if str(response.headers.get("CF-Mitigated", "")).lower() == "challenge":
+                    return response
+                delay = max(delay, retry_after_seconds(response.headers.get("Retry-After")) or 0)
+                if delay > 30 or time.monotonic() + delay >= self.started + SOURCE_SECONDS:
+                    # Do not truncate the server's requested wait and hit it again too soon.
+                    return response
             time.sleep(delay)
 
     def _request_once(self, method, url, **kwargs):
@@ -250,6 +252,12 @@ def fetch_source(source):
                 data = response.json()
                 if not isinstance(data.get('jobs'), list):
                     raise ValueError('missing Greenhouse jobs array')
+                listings = data['jobs']
+                expected = (data.get('meta') or {}).get('total')
+                if expected is not None and (type(expected) is not int or expected != len(listings)):
+                    raise ValueError('Incomplete Greenhouse inventory')
+                if len({row.get('absolute_url') for row in listings}) != len(listings):
+                    raise ValueError('Duplicate Greenhouse job URL')
                 jobs = [dict(title=j.get('title'), url=j.get('absolute_url'), location=(j.get('location') or {}).get('name'),
                              description=j.get('content'), posted_at=j.get('first_published')) for j in data['jobs']]
             elif kind == 'workday':

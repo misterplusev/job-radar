@@ -10,6 +10,22 @@ def response(data=None,text='',url='https://jobs.dayforcehcm.com/fr-CA/club/CAND
     r=Mock(text=text,url=url);r.json.return_value=data;return r
 
 class OfficialRoutes(unittest.TestCase):
+    def test_long_server_delay_or_challenge_stops_read(self):
+        for headers in ({"Retry-After":"300"}, {"CF-Mitigated":"challenge"}):
+            with live.BoundedSession() as session:
+                reply = Mock(status_code=429, headers=headers)
+                with patch.object(session,"_request_once",return_value=reply) as read:
+                    self.assertIs(session.get("https://workforcenow.adp.com/invalid"),reply)
+                    self.assertEqual(read.call_count,1)
+
+    def test_greenhouse_under_count_or_duplicate_is_never_an_empty_board(self):
+        job = {"title":"A", "absolute_url":"https://example.invalid/job"}
+        for rows in ([job], [job,job]):
+            with patch.object(live.BoundedSession,"get",return_value=response({"jobs":rows,"meta":{"total":2}})):
+                result=live.fetch_source({"key":"gh:sample","board":"sample","kind":"greenhouse","team":"test","league":"NFL"})
+                self.assertEqual(result["status"],"error")
+                self.assertEqual(result["rows"],[])
+
     def test_dayforce_language_is_not_silently_changed(self):
         s=live.source_from_row({'url':'https://jobs.dayforcehcm.com/fr-CA/club/CANDIDATEPORTAL/jobs/1'})
         self.assertEqual(s['key'],'dayforce:club/CANDIDATEPORTAL:fr-CA')
