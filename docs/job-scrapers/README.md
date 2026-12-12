@@ -1,4 +1,15 @@
-# ABET job scrapers — start here
+# ABET job scrapers
+
+**December 12, 2026.** Read [production status](STATUS.md), [operating instructions](RUNBOOK.md), [incident log and release receipts](REPAIRS_20261212.md), [pre-repair evidence](REVIEW_20261211.md), [execution requirements](AGENTS.md) and [the machine-readable registry](scrapers.json). All four feeds now collect in GitHub Actions. The shared Cloudflare scheduler has two daily slots per module. The duplicate sportsbook timer was removed. Use the [hosted read-only audit](https://github.com/misterplusev/job-radar/actions/workflows/jobs-audit.yml) to check the last two due slots and queue health. Workday coverage remains partial.
+
+Use [the documentation index](DOCUMENTATION_INDEX.md) for historical architecture, staging, guardrails and release receipts. Earlier references to a sportsbook Space, a four-hour production interval or a second sender do not describe current operation. Keep applicant materials outside the public repository.
+
+---
+
+## November archive · ABET job scrapers
+
+Earlier evidence and release instructions are preserved here. Use the December guidance above for runtime ownership and operations. Safety limits and approval holds continue to apply.
+
 
 Latest evidence: [November 17,13:48Pacific cloud browser test and full-listing candidate](20261117_workday_source_repair/2026-11-17%201400%20Browser%20Evidence%20and%20Full%20Listing%20Candidate.md). The single approved browser loaded actual Boston Dynamics and BetMGM listings and closed cleanly. Full pagination and the remaining Workday boards are not yet proven; the prepared19-board test remains disabled pending an additional exception. Production code and cadence were not changed by this compatibility test.
 

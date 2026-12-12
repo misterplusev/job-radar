@@ -1,4 +1,67 @@
-# ABET job scrapers: runbook
+# ABET jobs operations
+
+**Reviewed December 12, 2026 UTC.** Start with [status](STATUS.md), [incident log and remaining gaps](REPAIRS_20261212.md), [pre-repair observations](REVIEW_20261211.md), the [registry](scrapers.json) and [execution requirements](AGENTS.md). Earlier receipts remain historical. The safety limits and operator holds still apply.
+
+## Ownership and schedule
+
+One production clock is required. The Cloudflare Durable Object in [worker.mjs](https://github.com/misterplusev/job-radar/blob/127392cf5b3184a3bef1bdf5aa1e6e84939656bc/runtime/cloudflare/worker.mjs#L15) performs a database preflight and dispatches scheduled slots. The five-minute heartbeat is separate from the twelve-hour interval for each feed. All four collectors are dispatch-only. The December 8 extra timer was removed on December 11. The slot is UTC even when the operator or browser displays a different timezone.
+
+| UTC twice daily | Workflow on master | Source → shared database | Consumer and evidence |
+|---|---|---|---|
+| 00:09 / 12:09 | [Robotics](https://github.com/misterplusev/job-radar/actions/workflows/pipeline.yml) | config/targets.json → jobradar/providers → run.py ingest → robotics_jobs | [Board](https://misterplusev.github.io/robotics-jobradar-board/) · [Dashboard](https://abet-dashboard.vercel.app/?section=jobs&tab=robotics-jobs) · job-radar-receipt |
+| 09:37 / 21:37 | [Tech, separate repository](https://github.com/misterplusev/job-radar-tech/actions/workflows/pipeline.yml) | Its own config/targets.json and providers → run.py ingest → tech_jobs | [Board](https://misterplusev.github.io/jobradar-tech-board/) · [Dashboard](https://abet-dashboard.vercel.app/?section=jobs&tab=tech-jobs) · job-radar-receipt |
+| 10:23 / 22:23 | [Sports teams](https://github.com/misterplusev/job-radar/actions/workflows/sports-teams.yml) | sports_teams/official_careers_registry.json + sources.json → pipeline_local.py --cloud → team_jobs and team_job_observations | [Pages board](https://misterplusev.github.io/job-radar/) · [Dashboard](https://abet-dashboard.vercel.app/?section=jobs&tab=teams-jobs) · [health](https://misterplusev.github.io/job-radar/health.json) · [coverage](https://misterplusev.github.io/job-radar/coverage.html) |
+| 11:00 / 23:00 | [Sportsbook](https://github.com/misterplusev/job-radar/actions/workflows/sportsbook-scrape.yml) and [delivery](https://github.com/misterplusev/job-radar/actions/workflows/sportsbook-deliver.yml) | sportsbook/scripts/providers → sportsbook/scripts/scrape.py → jobs | [Board](https://sportsbook-jobs-dashboard.vercel.app/) · [Dashboard](https://abet-dashboard.vercel.app/?section=jobs&tab=jobs-browser) · sportsbook-scrape-manifest-RUN_ID |
+
+The December 8 migration moved sportsbook careers collection to Actions. Earlier Space launcher, restart and deployment instructions are retired for these jobs. [Watchdog](https://abet-jobs-watchdog.abetco.workers.dev/jobs-health) freshness alone cannot attest source coverage or delivery. Live odds infrastructure is outside this runbook.
+
+The [dashboard module registry](https://github.com/misterplusev/abet-mlb-monitor-widgets/blob/main/src/lib/jobModules.js) maps four tabs to one Supabase project. Follow jobBoardCore.mjs, jobsRuntimeStatus.js and the actual widget imports at the deployed revision. The sportsbook and industry widgets have separate read paths. The independent frontends have their own deploy cycles. Updating the robotics HTML artifact alone cannot prove its hosted board changed.
+
+## Check a cycle without changing production
+
+From [Read-only jobs audit](https://github.com/misterplusev/job-radar/actions/workflows/jobs-audit.yml) run the workflow on master. It has no schedule and cannot dispatch scrapers or send notifications. The first step checks the public health reports and Actions metadata. The independent master-only queue step uses the existing cloud database credential for eight bounded queue reads and four source metadata reads. Download the jobs-verification artifact even if a step failed. Keep the two JSON receipts separate.
+
+- jobs-verification.json lists slot matches, delivery matches, workflow versions, scheduler heartbeat and team coverage. A missing module, unreadable data or a heartbeat more than 15 minutes old needs investigation. A manual run with an unrelated label is never proof of recovery.
+- jobs-queue-health.json includes total pending, oldest wait in seconds and missing message IDs for the past 24 hours. Even one pending row aged 12 hours triggers a warning. Missing queue age and failed reads are explicit. Inspect younger pending rows for eligibility and active sends before taking action. This report never fetches message contents. Its source_window section compares two sets of the latest provider receipts by count, independently of the exact workflow slot checks. Investigate any repeated empty employer board against its official careers page. In robotics and tech, a repeated zero is a warning. A mixed or stale sample is inconclusive. Use the full manifest for attribution. An empty queue cannot establish that all employers refreshed.
+- The audit can fail on a valid partial result. Check the per-step warnings. It does not query the full jobs tables, prove interactive sign-in or inspect every employer. Continue with the following independent checks.
+
+1. Read [scheduler health](https://abet-jobs-scheduler.abetscrape.workers.dev/health), including the body of a 503. Record UTC observation time, paused state, heartbeat, next alarm, overdue entries and per-module slot, dispatch, attempts, run ID, last success and delivery. Match two expected slots against the workflow links above. Compare slot labels, event type, commit and attempt. Reconcile delayed schedule events separately. A manual success counts only for the incident it actually recovered.
+2. Open step results and manifests. Distinguish failed preflight, skipped ingestion, successful writes followed by a failed final check and partial sources. Compare every expected source with a fresh receipt. For a Workday catalog require a verified complete listing per board, validated hash and an observation within three hours. A partial catalog cannot authorize closures on missing sites. A redirect, challenge or service interruption is an error even if navigation reported HTTP 200. For teams compare official links, organizations with full and partial coverage, source counts, detail coverage and enrichment backlog separately.
+3. Check the corresponding runs table, active table and notification ledger in scrapers.json using authorized read-only access. Capture a consistent ordered inventory with exact count, page size, unique IDs and observation boundaries. If it changes mid-read, reconcile or mark the comparison provisional. Use metadata only for bulk reads. Fetch details for missing or plausible individual matches. Retain previous good rows across failed observations. Check age by employer, closures, additions, reopens and updates.
+4. Verify delivery independently. Robotics and tech publish via jobradar/publish.py. Teams use sports_teams/publish_teams.py. Sportsbook writes to sportsbook_job_notifications and the scheduler dispatches the separate run.py deliver workflow for its own slots. Compare eligible new jobs, queued items, pending age, inactive/closed/expired items and acknowledgments. Count distinct Discord message IDs separately from job counts. Multiple jobs can share a message. A successful HTTP response from the board does not establish Discord receipt.
+5. Compare at least one recent job per module with both user surfaces and the employer. Check title, stable identity, description, date label, filters and final destination. Use approved cloud checks only for interactive verification. Record blank and short descriptions separately. Check the teams threshold of 80 trimmed characters. Stale or missing descriptions must not remove otherwise visible jobs.
+6. Keep personal selections private. For application status require a confirmed submission or employer record tied to the requisition. Never infer it from a local browser mark, an empty shared table or a prepared packet. Keep candidate details, compensation preferences, exclusions and documents out of shared outputs.
+
+## Source ownership and delivery
+
+| Feed | Source completeness and closure rule | Delivery and evidence |
+|---|---|---|
+| Robotics | 60 configured providers including Gatik, Corvus, Moove and the new Shield Ashby route. Indeed queries are manual leads. Verify all owners of overlapping searches. A partial run can reconcile separately verified single-source listings. | Durable intent precedes the job write. Check active state, posting date within 14 days and the robotics relevance rule. Inspect excluded and deferred counts. |
+| Tech | 14 Greenhouse and two Ashby sources. Use the same bounded publisher and completeness rules. | Separate queue and channel. Check posting date within 14 days, exclusions and acknowledgments. |
+| Sports teams | Compare 124 organizations with 152 routes. Keep unverified rows. Reconcile detail refresh separately from listing completeness. | The 14-day rule can use first observation when the employer supplies no date. New pending intents have a queue timestamp. Inspect the last publication, Discord outcome and source failures separately. |
+| Sportsbook | 24 official providers. Distinguish verified empty from failed and retained. Use date_basis when displaying employer dates. | The separate sender checks active state. Compare the scheduled sender by its own slot. A requested manual handoff requires a successful scrape job. A failed coverage check can follow successful delivery. |
+
+The four legacy application tables in the registry are separate from job_application_marks. The dashboard control keys an authenticated mark by owner, feed and exact URL. Its migration is the PRIVATE_MARKS option in the separate manual schema workflow. TEAM_CLOCK is the independent, additive timestamp migration. Never rerun a schema operation as a collection retry. Do not migrate old anonymous marks into a personal account. Reconcile job identity with the private ledger before declaring a submission.
+
+## Recovery and change control
+
+- **Release.** Keep the guard test, one clock and one sender per feed. Run the regression workflows on each exact revision before promotion. Keep the main and tech publish.py files in sync, including the pinned normalized SHA. Update registry counts and tests together. Record release IDs, previous deployments and two-slot verification. See [recovery evidence and rollback](REPAIRS_20261212.md).
+- **Backlog.** Inspect eligible pending entries and any ambiguous prior sends before resumption. Let the single durable sender recheck active status and reconcile pending rows. Confirm reasons for suppressed or remaining items. Never reset delivered history or replay the full database. Investigate source failures separately even if the queue drains.
+- **Provider issues.** Respect challenges and existing browser holds. Prefer official supported sources and bounded retries. Require proof of complete pagination and stable IDs or a verified empty result. Flag partial data, retain last good observations and suppress destructive closure on incomplete sources. Test failed, partial, reopened and legitimately empty sources in cloud fixtures.
+- **Clock and budget.** Cloud only. Keep distinct UTC hours, twelve-hour cadence, free-tier limits and preflight. Do not apply schema in ingestion, duplicate description storage or perform broad rewrites. Preserve the 1,500 first-time rewrite cap. Keep storage and transfer as separate measurements. The verifier checks the two most recent slots more than 30 minutes past due. During long runs inspect the workflow for an in-progress attempt.
+- **Staging.** [Isolated staging](https://abet-jobs-staging.abetscrape.workers.dev/) uses separate controls. Confirm its actual enabled state before relying on it. No production database, webhook or automatic promotion. Follow [staging operations](20261117_recurring_cloud_staging/2026-11-17%200150%20Recurring%20Staging%20Operations.md). Older browser tests do not grant additional execution authority.
+- **Escalation.** Preserve the exact workflow, slot, run ID, error class and last good observation. Report whether ingestion, board, delivery or only coverage failed. Do not issue a second dispatch just because a workflow is red. Check for previous writes, the current in-flight run and any existing delivery handoff. A manual run can send real notifications. Use approved cloud recovery controls only.
+
+## Documentation maintenance
+
+At each release update STATUS.md, scrapers.json and these operating instructions together. Attach a dated receipt with revisions and verification boundaries. Keep historical receipts immutable. Compare registry slots and workflow triggers with source before merging. Refresh the private search inventory from all four tables, including legitimate jobs outside alert windows. Audit missing employers and provider support weekly.
+
+---
+
+## November archive · operating notes
+
+Earlier evidence and release instructions are preserved here. Use the December guidance above for runtime ownership and operations. Safety limits and approval holds continue to apply.
+
 
 [November 18 four-scraper architecture, deployed accounts, source paths and line counts, database schemas and production repair receipts](https://github.com/misterplusev/sportsbook-jobs-dashboard/tree/codex/jobs-system-reference-20261118/docs/jobs-system/2026-11-18). The package is in the existing private sportsbook repository.
 
@@ -39,7 +102,7 @@ This reduces scheduled scrape load, not all account consumption. Public board/da
 Exact versions, cloud proof, release scope and rollback: [2026-11-17 0029 Temporary Cadence and Cloud Validation.md](2026-11-17%200029%20Temporary%20Cadence%20and%20Cloud%20Validation.md).
 
 
-**This is the current operating document.** Cadence updated November 17, 2026 UTC (November 16 Pacific). Earlier recovery measurements below retain their observation dates. Measurements below retain their own observation dates; the November 14 recovery release has a separate linked evidence record. Older dated reports describe historical state and do not override this runbook.
+**November operating notes.** Cadence updated November 17, 2026 UTC (November 16 Pacific). Earlier recovery measurements below retain their observation dates. Measurements below retain their own observation dates; the November 14 recovery release has a separate linked evidence record. Older dated reports describe historical state and do not override this runbook.
 
 Documentation audit, November 14 Pacific: [DOCUMENTATION_INDEX.md](DOCUMENTATION_INDEX.md) records current coverage, authoritative sources and remaining gaps. The [fresh source inventory](20261114_documentation_audit/source_inventory/README.md) and [fresh public database dictionary](20261114_documentation_audit/DATABASE.md) supersede the old November 10–13 inventories for their stated scopes. The old generated system reference is historical, not a current operating instruction.
 
@@ -47,7 +110,7 @@ Four scrapers (robotics, tech, sports teams, sportsbook) collect job postings, w
 
 **User requirement reaffirmed November 13, 2026: CLOUD ONLY.** Scrapers, runtime tests, test databases, schedules, persistence, and delivery must execute on cloud infrastructure. The user's machine must have no operational or recovery dependency. Local source inspection and read-only remote API administration are not runtime execution. Do not run local scraper/provider workers or a local PostgreSQL test harness, and do not present local tests as cloud verification. See `AGENTS.md`. The November 13 local shared-engine candidate is undeployed and does not establish production health.
 
-## 1. The system at a glance
+## 1. November system overview
 
 ### November 14 recovery release
 
@@ -107,7 +170,7 @@ Deployed November 13, 2026 (cutover 08:11:57–08:12:45 UTC).
 
 ## 3. Limits you must not cross
 
-These are why the November 11–12 outage happened. `tests/test_guardrails.py` enforces the first five before every scrape.
+The November outage motivated these controls. The shared regression suite covers the robotics and sportsbook delivery workflows. Enforcement varies by workflow.
 
 | Rule | Why | Enforced by |
 |---|---|---|

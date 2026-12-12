@@ -1,4 +1,17 @@
-# ABET jobs documentation — current index and coverage
+# Jobs documentation index
+
+**December 12, 2026.** Read [production status](STATUS.md), [operating instructions](RUNBOOK.md), [incident log and release receipts](REPAIRS_20261212.md), [pre-repair evidence](REVIEW_20261211.md), [execution requirements](AGENTS.md) and [the machine-readable registry](scrapers.json). All four feeds now collect in GitHub Actions. The shared Cloudflare scheduler has two daily slots per module. The duplicate sportsbook timer was removed. Use the [hosted read-only audit](https://github.com/misterplusev/job-radar/actions/workflows/jobs-audit.yml) to check the last two due slots and queue health. Workday coverage remains partial.
+
+Use the archive below for historical architecture, staging, guardrails and release receipts. Earlier references to a sportsbook Space, a four-hour production interval or a second sender do not describe current operation. Keep applicant materials outside the public repository.
+
+The registry records the scheduled workflow, queue, board and tab per feed. The dated review records measured failures and open uncertainties. Update these together as part of every release. Archived inventories remain dated snapshots.
+
+---
+
+## November archive · documentation index
+
+Earlier evidence and release instructions are preserved here. Use the December guidance above for runtime ownership and operations. Safety limits and approval holds continue to apply.
+
 
 [November 18 four-scraper architecture, deployed accounts, source paths and line counts, database schemas and production repair receipts](https://github.com/misterplusev/sportsbook-jobs-dashboard/tree/codex/jobs-system-reference-20261118/docs/jobs-system/2026-11-18). The package is in the existing private sportsbook repository.
 

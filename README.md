@@ -1,16 +1,12 @@
-## Production reliability update — November 10, 2026
+# Robotics Job Radar
 
-Cloudflare Durable Object alarms in `abet-jobs-scheduler` own dispatch for all four
-job scrapers, each every 4 hours on its own UTC hour: robotics 00/04/08/12/16/20 at :09,
-tech 01/05/… at :37, sports teams 02/06/… at :23, sportsbook 03/07/… at :00
-(`runtime/cloudflare/worker.mjs` `MODULES`). GitHub Actions executes the first three and
-a Hugging Face Space executes sportsbook; none has a timer of its own.
-the old GitHub cron is removed to avoid two scheduler owners. The scheduler is
-activated only after release verification. Health: https://abet-jobs-scheduler.abetscrape.workers.dev/health
+**December 12, 2026.** [Production status](docs/job-scrapers/STATUS.md) · [operations](docs/job-scrapers/RUNBOOK.md) · [repair log](docs/job-scrapers/REPAIRS_20261212.md).
+
+The production Cloudflare scheduler dispatches four GitHub Actions collectors, each twice daily. The duplicate timer was removed. Robotics ingestion and sportsbook delivery resumed. Workday coverage remains partial. Use the [cloud audit](https://github.com/misterplusev/job-radar/actions/workflows/jobs-audit.yml) and source receipts to distinguish retained listings from fresh observations.
 
 Providers execute in bounded subprocesses and incomplete HTTP/pagination results
 raise errors. Cleanup uses request-size-bounded batches and confirmed update counts.
-Partial source runs preserve existing active jobs and produce a degraded manifest.
+Partial runs preserve unverified rows and allow cleanup only on proven sources.
 Notifications use an RLS-protected persistent queue; delivery is acknowledged after
 Discord returns a message ID. Existing listings are not mass-replayed. Delivery is
 at-least-once if acceptance succeeds but the acknowledgement is lost.
@@ -20,27 +16,26 @@ Run receipts are uploaded as `job-radar-receipt`, including
 totals, not just the workflow icon. The scheduler source and pause/rollback runbook
 live in `misterplusev/job-radar/runtime/cloudflare` and its shared scraper docs.
 
-# Robotics Job Radar
 
 Production: employer careers / official ATS sources -> Python ingestion -> Supabase -> searchable board and Discord job alerts.
 
-**Start here:** [shared architecture, operations and new-industry build guide](https://github.com/misterplusev/job-radar/tree/master/docs/job-scrapers). Verified November 10, 2026. Machine inventory and a read-only schedule/health checker are included there.
+See [shared documentation](docs/job-scrapers/README.md) for architecture, safety constraints and historical release records.
 
 ## Current production
 
 - Repository default branch: `master`; workflow `.github/workflows/pipeline.yml`.
-- Schedule: every 4 hours at :09 on UTC hours 00, 04, 08, 12, 16, 20, dispatched by the Cloudflare scheduler. No GitHub cron.
+- Cloudflare dispatches robotics at 00:09 and 12:09 UTC. The robotics workflow has no GitHub timer.
 - Entry point: `python run.py ingest`; then `python run.py render --out out/dashboard.html` uploads a workflow artifact.
 - Targets: `config/targets.json`; providers in `jobradar/providers/` include Greenhouse, Lever, Ashby, Amazon and Workday.
 - Tables: `robotics_jobs`, `robotics_job_scrape_runs`, `robotics_applications`; view `robotics_jobs_with_applied` in the shared Supabase project.
 - Board: [Robotics jobs](https://misterplusev.github.io/robotics-jobradar-board/). Its static frontend is a separate board repository; rendering the workflow artifact does not redeploy it.
-- Secrets: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `DISCORD_WEBHOOK_JOBS`; schema step uses `SUPABASE_ACCESS_TOKEN` and `SUPABASE_PROJECT_REF`.
+- Keep credentials in approved cloud secrets. Schema changes use the separate manual workflow.
 
-Robotics relevance filtering applies to notifications; collected employer jobs remain searchable. New-job alerts use database URL deduplication. This module does not have the teams module's durable notification queue; an alert failure after a successful upsert may not retry on the next run. See the shared architecture for actual pacing and recovery limitations.
+The signed-in dashboard uses owner-scoped job_application_marks, separate from the legacy tables. Indeed queries are manual leads. Robotics relevance and posting-age checks apply to alerts. Collected employer jobs remain searchable. The durable robotics_job_notifications ledger preserves pending and acknowledged deliveries. Check outstanding rows before a recovery.
 
 ## Working on the code
 
-Read the workflow, current provider source, module schema and applicable local instructions before running commands. `run.py ingest` can write production and send alerts when secrets are present; it is not a read-only inspection. `db/apply_schema.py` applies SQL. Preserve local uncommitted work.
+Use hosted execution and tests only. Read the workflow, current provider source, module schema and applicable local instructions before running commands. `run.py ingest` can write production and send alerts when secrets are present; it is not a read-only inspection. `db/apply_schema.py` applies SQL. Preserve local uncommitted work.
 
 Optional scoring, LLM judging and resume/cover-letter generation code remains in this repository. Those commands are separate from the scheduled ingestion workflow and are not automatically run in production. A generated document or board checkbox is not an application submission.
 

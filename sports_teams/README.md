@@ -1,18 +1,18 @@
 # Sports teams jobs scraper
 
-**Shared documentation:** [architecture, operations and new-industry build guide](https://github.com/misterplusev/job-radar/tree/master/docs/job-scrapers). Verified November 10, 2026; includes a machine inventory and read-only checker. The November 11 repair moved dispatch to the shared Cloudflare alarm scheduler; see the shared repair receipt for observed runs and remaining coverage gaps.
+[Current operations](../docs/job-scrapers/RUNBOOK.md) · [Source coverage and remaining issues](../docs/job-scrapers/REPAIRS_20261212.md). Review the cloud-only execution rules before any work.
 
 Production matches the robotics/tech jobs pipeline: GitHub Actions -> shared
 Supabase database -> live searchable board and deduplicated Discord publisher.
 
 - Repository: https://github.com/misterplusev/job-radar/tree/master/sports_teams
 - Workflow: `.github/workflows/sports-teams.yml` in that repository.
-- Schedule: Cloudflare Durable Object alarms, every 4 hours at minute 23 on UTC hours 02, 06, 10, 14, 18, 22; GitHub Actions executes one run at a time with a 45-minute timeout. No GitHub cron remains.
+- Cloudflare dispatches at 10:23 and 22:23 UTC. Allow 45 minutes for the collection job. A failed final check can follow a successful publish.
 - Board: https://misterplusev.github.io/job-radar/
 - Health: https://misterplusev.github.io/job-radar/health.json
 - Team-by-team coverage: https://misterplusev.github.io/job-radar/coverage.html
 - Storage: `team_jobs`, `team_job_observations`, `team_job_scrape_runs`,
-  `team_job_notifications`, owner-scoped `team_applications`.
+  `team_job_notifications`, legacy `team_applications`. The dashboard uses owner-scoped job_application_marks.
 
 `python run.py ingest` uses Supabase when configured. `python run.py scrape all`
 is the read-only source proof; `python run.py render` exports the active cache.
@@ -28,7 +28,7 @@ Jobvite, ClearCompany, ApplicantPro, Hireology, Hirebridge, iCIMS and official
 team-specific listing pages. Failures preserve existing jobs; only verified complete observations
 can retire missing jobs. First-seen dates are immutable across upserts/rebuilds.
 Full details refresh in bounded batches (250 pages/run, 15-minute detail budget).
-The health receipt exposes remaining details and every source failure.
+The health receipt separates blank, short (1–79 characters) and usable (80+) descriptions. Pending detail refreshes overlap these categories. The 124 organizations have 152 configured routes. Check all route failures and the independent queue receipt in [the cloud audit](https://github.com/misterplusev/job-radar/actions/workflows/jobs-audit.yml).
 Some Teamwork detail pages reject automated requests with HTTP 403; their
 listings remain visible, prior descriptions are preserved, and failures are
 reported without bypassing the site's restrictions.
