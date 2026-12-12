@@ -51,14 +51,10 @@ jobs:
           s=BeautifulSoup(r.content,'html.parser')
           jobs=s.select('a[href*="/job/"]')
 
-          print('FIELDS',[(urlsplit(a["src"]).netloc,urlsplit(a["src"]).path[-70:]) for a in s.select('script[src]')][:26])
-          print("DIAG",str(jobs[0].parent)[:570].replace('\n',' '))
-          print("DIAG",[(a.get('name'),a.get("value"),a.has_attr('checked'),a.has_attr('selected')) for a in s.select('.Careers input,.Careers select,.Careers option[selected]')][:14])
-          for a in s.select('script[src]'):
-           src=requests.compat.urljoin(u,a["src"])
-           if urlsplit(src).hostname!="bostondynamics.com" or not re.search('cache|themes|/bb-plugin/|layout|[Cc]areers',urlsplit(src).path):continue
-           page=requests.get(src,timeout=18).text
-           hits=list(re.finditer(r'Careers-listing|data-paged|job_family|load_jobs|fetch_jobs|[a-z_]+careers[a-z_]+|ajaxurl|wp-json/.{0,20}job',page))
-           if hits:
-            print("FIELDS",urlsplit(src).path[-60:],[re.sub(r'\s+',' ',page[h.start()-83:h.end()+114]) for h in hits[:10]])
+
+          a=s.select_one('script[src*="19-layout.js"]')
+          page=requests.get(requests.compat.urljoin(u,a["src"]),timeout=15).text
+          for match in list(re.finditer(r'function FilteredPagination|\.Careers-listing|\.Careers-pagination',page))[:3]:
+           print("FIELDS",re.sub(r'\s+',' ',page[match.start()-590:match.start()+500]).replace('nonce','[redacted]')[:1100])
+          print('DIAG paging',str(s.select_one('[data-paged]').parent.parent)[:580].replace("\n"," "))
           PY
