@@ -56,24 +56,47 @@ jobs:
            k=r.get("platform") or r.get("ats")
            if (k in "adp bamboohr paycor jobvite icims tnse bkse paylocity successfactors applicantpro aeg_kings jazzhr".split() and r.get("url") and not r.get("description")):
             urls.setdefault(k,r["url"])
-          def shape(info):
-           k,url=info
+
+          def shape(k):
+           url=urls[k]
            try:
             if k=='adp':
              qs=parse_qs(urlsplit(url).query)
-             url='https://workforcenow.adp.com/mascsr/default/careercenter/public/events/staffing/v1/job-requisitions/'+qs['jobId'][0]+'?cid='+qs['cid'][0]+'&ccId='+qs['ccId'][0]+'&lang=en_US'
-            if k=='bamboohr':url=url.replace('/careers/','/careers/')
-            r=requests.get(url,timeout=22,allow_redirects=False)
+             base='https://workforcenow.adp.com/mascsr/default/careercenter/public/events/staffing/v1/job-requisitions'
+             suffix='?cid='+qs['cid'][0]+'&ccId='+qs['ccId'][0]+'&lang=en_US'
+             res=requests.get(base+suffix+'&$top=50&$skip=1',timeout=20)
+             req=res.json()['jobRequisitions'][0]
+             print("FIELDS",k,{x:len(str(y)) for x,y in req.items()})
+             print('DIAG',k,'ids',[x for x in req if 'id' in x.lower() or 'oid' in x.lower()])
+             if 'itemID' in req: url=base+'/'+str(req['itemID'])+suffix
+             else:return
+            elif k=='bamboohr':url=url.rstrip('/')+'/detail'
+            elif k=='ballys':
+             sys.path.insert(0,'sportsbook/scripts')
+             from providers import ballys as b
+             a=requests.post(b.ALGOLIA_URL,headers={'X-Algolia-Application-Id':b.ALGOLIA_APP_ID,'X-Algolia-API-Key':b.ALGOLIA_API_KEY},json={'params':'hitsPerPage=2&page=0&attributesToRetrieve=description,job_description,team,title'},timeout=30)
+             print('DIAG',k,a.status_code, [{x:len(str(y)) for x,y in t.items() if not x.startswith('_')} for t in a.json()['hits']])
+            r=requests.get(url,timeout=30,allow_redirects=False)
             print("DIAG",k,r.status_code,len(r.content))
             if r.status_code!=200:return
             if 'json' in r.headers.get('content-type',''):
              d=r.json()
-             print("FIELDS",k,{x:len(str(y)) for x,y in d.items() if len(str(y))>40})
+             print("FIELDS",k,{x:len(str(y)) for x,y in d.items()})
+             for key,v in d.items():
+              if isinstance(v,list) and v and isinstance(v[0],dict):v=v[0]
+              if isinstance(v,dict):print('DIAG',k,key,{x:len(str(y)) for x,y in v.items()})
              return
             soup=BeautifulSoup(r.content,'html.parser')
-            tags=[str(t).split('>')[0][:140] for t in []]
-            nodes=[(t.name,t.get("id","")," ".join(t.get("class",[]))[:58],len(t.get_text(strip=True))) for t in soup.find_all(['td','div','section','article','main']) if len(t.get_text(strip=True))>330 and (t.get('id') or t.get('class'))]
-            print('FIELDS',k,'ld',len(soup.select("script[type='application/ld+json']")), 'body',len(soup.get_text(strip=True)), 'nodes',str(nodes[-6:])[:540], 'scripts',[x for x in ('jobDescription','jobPostingInfo','jobOpening','descriptionPlain','greenhouse.io','__NEXT_DATA__') if x in r.text])
+            for x in soup.select("script[type='application/ld+json']"):
+             v=json.loads(x.get_text())
+             if isinstance(v,list):v=v[0]
+             print('FIELDS',k,'ld',v.get('@type'),len(v.get('description','') or ''),str(v.get("title",""))[:55])
+            for x in soup.find_all(['a','script','iframe'],src=True):
+             if 'greenhouse' in x['src']:print('FIELDS',k,x['src'].split('&')[0][:100])
+            if k in ('bkse','aeg_kings','tnse','paycor'):
+             print('DIAG',k, re.findall(r'[\w\-/.:]+greenhouse.io/[^ "<>\\]{1,125}',r.text)[:4], [t.get('src','').split('?')[0][:95] for t in soup.select('iframe')][:4])
+             print('FIELDS',k,[(t.name,t.get("id","")," ".join(t.get("class",[]))[:58],len(t.get_text(strip=True))) for t in soup.find_all(['td','div','section','article','main']) if len(t.get_text(strip=True))>330 and (t.get('id') or t.get('class'))][-8:])
            except Exception as ex:print("FAIL",k,type(ex).__name__)
-          with ThreadPoolExecutor(max_workers=3) as pool:list(pool.map(shape,urls.items()))
+          for k in ('ballys','adp','paycor','bkse','bamboohr','aeg_kings','tnse','zoox','applicantpro','icims','jazzhr','paylocity'):
+           if k in urls:shape(k)
           PY
