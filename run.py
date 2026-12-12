@@ -130,6 +130,12 @@ def _ingest_supabase() -> int:
         manifest["collected_jobs"] = len(all_jobs)
         if not all_jobs and failures:
             raise RuntimeError("No jobs collected and at least one provider failed")
+        if os.environ.get("WORKDAY_MISSING_DETAILS") == "1":
+            from jobradar.workday_details import enrich_observed
+            manifest["workday_details"] = enrich_observed(
+                [job for job in all_jobs if (job.source,job.provider_slug) in verified_sources],
+                url_base,key)
+            save()
         manifest["publish"] = publish.publish(all_jobs, allow_deactivate=not failures,
                                              empty_providers=empty_providers, verified_sources=verified_sources,
                                              amazon_sources={(p.source,p.provider_slug) for p in providers

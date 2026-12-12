@@ -68,3 +68,26 @@ def enrich(jobs, per_board=40, seconds=90):
                         break
         print("[WORKDAY_DETAILS]",slug,receipt,flush=True)
     return stats
+
+
+def enrich_observed(jobs, url, key):
+    """Only verified listings from this run. Do not ask a blocked provider for details."""
+    from . import publish
+    observed = [j for j in jobs if j.source=="workday" and not j.description]
+    results = {}
+    for slug,company in _BOARD_NAMES.items():
+        rows = [j for j in observed if j.company==company and j.provider_slug==slug]
+        if not rows:
+            continue
+        try:
+            reply = publish._get(publish._rest(url,"robotics_jobs"),headers=publish._headers(key),timeout=30,
+                                 params={"company":"eq."+company,"ats":"eq.workday","select":"url",
+                                         "is_active":"eq.true","description":"not.is.null",
+                                         "and":'(description.neq."")',"order":"id.desc","limit":1000})
+            reply.raise_for_status()
+            saved = {record["url"] for record in reply.json()}
+            results.update(enrich([j for j in rows if j.url not in saved]))
+        except (requests.RequestException,ValueError,KeyError,TypeError) as exc:
+            results[slug] = dict(lookup_deferred=type(exc).__name__)
+            print(f"[WORKDAY_DETAILS] {slug} lookup deferred: {type(exc).__name__}",flush=True)
+    return results

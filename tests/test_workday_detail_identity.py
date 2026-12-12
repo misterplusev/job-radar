@@ -27,3 +27,12 @@ class TextIdentity(TestCase):
         self.assertEqual(get.call_count,1)
         self.assertEqual(stats["bostondynamics"]["accepted"],0)
         self.assertFalse(self.job.description)
+
+    def test_skip_saved_or_unobserved(self):
+        from jobradar.workday_details import enrich_observed
+        with patch("jobradar.publish._get") as lookup, patch("jobradar.workday_details.WorkdayHTTP.request") as get:
+            self.assertFalse(enrich_observed([], "https://example.org", "test"))
+            lookup.assert_not_called()
+            lookup.return_value.json.return_value = [dict(url=self.job.url)]
+            self.assertFalse(enrich_observed([self.job],"https://example.org","test"))
+            get.assert_not_called()
