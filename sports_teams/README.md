@@ -27,7 +27,7 @@ supported, alongside Dayforce, Paycor, Paylocity, Paycom, BambooHR, Lever,
 Jobvite, ClearCompany, ApplicantPro, Hireology, Hirebridge, iCIMS and official
 team-specific listing pages. Failures preserve existing jobs; only verified complete observations
 can retire missing jobs. First-seen dates are immutable across upserts/rebuilds.
-Full details refresh in bounded batches (250 pages/run, 15-minute detail budget).
+The worker limits each run to 250 detail attempts and a 15-minute budget. It checks missing text on 11 additional public portals alongside TeamWork and Workday. See the [provider list, verification cases and unresolved routes](../docs/job-scrapers/RECOVERY_20261212.md).
 The health receipt separates blank, short (1–79 characters) and usable (80+) descriptions. Pending detail refreshes overlap these categories. The 124 organizations have 152 configured routes. Check all route failures and the independent queue receipt in [the cloud audit](https://github.com/misterplusev/job-radar/actions/workflows/jobs-audit.yml).
 Some Teamwork detail pages reject automated requests with HTTP 403; their
 listings remain visible, prior descriptions are preserved, and failures are
