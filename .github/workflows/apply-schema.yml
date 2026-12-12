@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       confirm:
-        description: Type APPLY to run the robotics schema against production
+        description: APPLY for robotics or PRIVATE_MARKS for the isolated jobs control
         required: true
         type: string
 
@@ -18,6 +18,22 @@ permissions:
   contents: read
 
 jobs:
+  private_marks:
+    if: ${{ inputs.confirm == 'PRIVATE_MARKS' && github.ref == 'refs/heads/master' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install requests
+      - name: Create private owner marks and prove account isolation in one transaction
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+        run: python db/apply_schema.py --private-marks
+
   apply:
     if: ${{ inputs.confirm == 'APPLY' }}
     runs-on: ubuntu-latest

@@ -19,10 +19,15 @@ if not TOKEN or not REF:
     print("FATAL: SUPABASE_ACCESS_TOKEN and/or SUPABASE_PROJECT_REF not set", file=sys.stderr)
     sys.exit(1)
 
-SQL_PATH = Path(__file__).resolve().parent / "schema_robotics.sql"
-sql = SQL_PATH.read_text(encoding="utf-8")
-# Additive, service-role-only delivery state; no historical alert backfill.
-sql += "\n\n" + (SQL_PATH.parent / "schema_notifications.sql").read_text(encoding="utf-8")
+if sys.argv[1:] == ["--private-marks"]:
+    SQL_PATH = Path(__file__).with_name("schema_job_marks.sql")
+    sql = SQL_PATH.read_text(encoding="utf-8")
+elif len(sys.argv) == 1:
+    SQL_PATH = Path(__file__).resolve().parent / "schema_robotics.sql"
+    sql = SQL_PATH.read_text(encoding="utf-8")
+    sql += "\n\n" + (SQL_PATH.parent / "schema_notifications.sql").read_text(encoding="utf-8")
+else:
+    raise SystemExit("Unknown schema request")
 
 r = requests.post(
     f"https://api.supabase.com/v1/projects/{REF}/database/query",
