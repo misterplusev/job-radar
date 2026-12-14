@@ -9,6 +9,7 @@ import requests
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT))
 from jobradar.workday_snapshot import RELEASE_URL, _unpack
+from runtime.workday.employer_bridge import checked_at, augment
 
 def compose(assets, download, now, catalog):
     """Keep a board intact. Never union jobs within a board or move its timestamp."""
@@ -40,7 +41,14 @@ def compose(assets, download, now, catalog):
         added = 0
         for key, board in boards.items():
             if key not in selected:
-                selected[key] = dict(board, observed_at=at.isoformat())
+                # A composed release can include an older board. Never move its observation clock.
+                try:
+                    observed = checked_at(board.get("observed_at",at.isoformat()),now)
+                    if observed > at:
+                        continue
+                except (ValueError, TypeError):
+                    continue
+                selected[key] = dict(board, observed_at=observed.isoformat())
                 added += 1
         print(f"Verified Workday asset {asset['id']}, added {added} boards observed {at.isoformat()}")
         if len(selected) == len(known):
@@ -66,7 +74,25 @@ def main():
         return data.content
     catalog=json.loads(Path(__file__).with_name("catalog.json").read_text(encoding="utf-8"))
     if len(catalog) != 19: raise ValueError("unexpected catalog size")
-    bundle=compose(assets, download, datetime.now(timezone.utc), catalog)
+    now=datetime.now(timezone.utc)
+    bundle=compose(assets, download, now, catalog)
+    # Optional operator-reviewed SHA pin. GitHub API only, fixed repo, no new credentials.
+    pin=os.environ.get("WORKDAY_EMPLOYER_SHA256","")
+    if re.fullmatch(r"[0-9a-f]{64}",pin):
+        try:
+            candidate,=[a for a in reply.json()["assets"] if a.get("state")=="uploaded"
+                        and a["name"]=="authorised-boards.json.gz"
+                        and a["size"]<=3000000 and a.get("digest")=="sha256:"+pin]
+            body=download(candidate)
+            if len(body)!=candidate["size"] or hashlib.sha256(body).hexdigest()!=pin:
+                raise ValueError("employer digest mismatch")
+            exports=_unpack(body)
+            if not isinstance(exports,dict):
+                raise ValueError("invalid exports")
+            bundle, report=augment(bundle,exports,catalog,now)
+            print("Employer recovery counts", {s:list(report.values()).count(s) for s in sorted(set(report.values()))})
+        except (KeyError, ValueError, TypeError, requests.RequestException, OSError, EOFError):
+            print("::warning::Employer inventory rejected. Preserving ordinary collection.")
     if bundle is None:
         print("No fresh verified boards. Direct collection will run.")
         if os.environ.get("REQUIRE_FRESH_WORKDAY")=="1": raise ValueError("expected fresh snapshot")

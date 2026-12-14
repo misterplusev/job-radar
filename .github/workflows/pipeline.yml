@@ -80,7 +80,7 @@ jobs:
       # Apply schema changes deliberately with the manual apply-schema workflow.
       - name: Fetch verified career listings for this cloud runner
         continue-on-error: true
-        env: {GH_TOKEN: '${{ github.token }}'}
+        env: {GH_TOKEN: '${{ github.token }}', WORKDAY_EMPLOYER_SHA256: '${{ vars.WORKDAY_EMPLOYER_SHA256 }}'}
         run: python ${{ github.workspace }}/runtime/workday/preload_workday.py
       - name: Scrape, reconcile, and deliver pending notifications
         env:
