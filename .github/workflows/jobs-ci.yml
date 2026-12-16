@@ -1,7 +1,7 @@
 name: Jobs regression checks
 on:
   push:
-    branches: [master, 'fix/jobs-*']
+    branches: [master, 'fix/jobs-*', 'codex/employer-freshness-*']
   pull_request:
     branches: [master]
 permissions:
@@ -23,6 +23,8 @@ jobs:
       - run: pip install -r requirements.txt
       - name: Shared regression tests
         run: python -m unittest discover -s tests -v
+      - name: Workday release regression tests
+        run: python -m unittest discover -s runtime/workday -p "test_*.py" -v
       - name: Scheduler regression tests
         if: ${{ !cancelled() && hashFiles('runtime/cloudflare/worker.mjs') != '' }}
         run: node --test runtime/cloudflare/test_*.mjs

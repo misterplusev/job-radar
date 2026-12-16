@@ -11,6 +11,7 @@ on:
   workflow_call:
     inputs:
       mode: {type: string, default: collect}
+      sources: {type: string, default: ''}
 permissions: {contents: read, actions: read}
 concurrency: {group: workday-official-cloud-collection, cancel-in-progress: false}
 jobs:
@@ -26,7 +27,9 @@ jobs:
       - run: pip install playwright==1.65.2 psutil
       - run: python -m playwright install chromium
       - name: Read the official boards in one guarded cloud session
-        env: {CLOUD_BROWSER_FULL_COLLECTION_APPROVED: 'true'}
+        env:
+          CLOUD_BROWSER_FULL_COLLECTION_APPROVED: 'true'
+          WORKDAY_SOURCE_IDS: ${{ inputs.sources }}
         run: python runtime/verification/browser_full_collection.py
       - uses: actions/upload-artifact@v4
         if: ${{ always() }}

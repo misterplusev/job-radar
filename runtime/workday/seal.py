@@ -7,6 +7,7 @@ previous published listing, so that no scraper closes a job the employer still l
 """
 from datetime import datetime
 import gzip
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -123,16 +124,39 @@ def previous_from_release():
             release=json.load(reply)
         assets=[a for a in release.get("assets",[]) if a.get("state")=="uploaded" and NAME.fullmatch(a.get("name",""))]
         if not assets:return {}
-        latest=max(assets,key=lambda a:tuple(map(int,NAME.fullmatch(a["name"]).groups())))
-        request=urllib.request.Request(latest["browser_download_url"],headers={"User-Agent":"abet-workday-seal"})
-        with urllib.request.urlopen(request,timeout=30) as reply:
-            raw=reply.read(3_000_001)
-        if len(raw)>3_000_000:raise ValueError("previous listing is over budget")
-        data=json.loads(gzip.decompress(raw))
-        if not isinstance(data,dict) or data.get("schema")!=1 or not isinstance(data.get("boards"),dict):raise ValueError("unexpected shape")
-        return data
+        # Scoped collections can leave the newest asset without this board.
+        # These retained jobs are only for malformed-row protection, never for freshness.
+        previous = {}
+        times = {}
+        ordered = sorted(assets, key=lambda a:tuple(map(int, NAME.fullmatch(a["name"]).groups())), reverse=True)
+        for asset in ordered[:3]:
+            url = "https://github.com/misterplusev/job-radar/releases/download/abet-workday-listings-v1/" + asset["name"]
+            request=urllib.request.Request(url,headers={"User-Agent":"abet-workday-seal"})
+            with urllib.request.urlopen(request,timeout=30) as reply:
+                raw=reply.read(3_000_001)
+            if (len(raw)>3_000_000 or len(raw)!=asset["size"] or
+                    "sha256:"+hashlib.sha256(raw).hexdigest()!=asset.get("digest")):
+                raise ValueError("invalid prior asset")
+            from io import BytesIO
+            with gzip.GzipFile(fileobj=BytesIO(raw)) as stream:
+                payload=stream.read(10_000_001)
+            if len(payload)>10_000_000:
+                raise ValueError("previous listing is over budget")
+            data=json.loads(payload)
+            if data["schema"]!=1 or not isinstance(data["boards"],dict):
+                raise ValueError("unexpected shape")
+            at = datetime.fromisoformat(data["observed_at"])
+            if not at.tzinfo or int(at.timestamp()) != int(NAME.fullmatch(asset["name"])[1]):
+                raise ValueError("bad prior observation")
+            for key, board in data["boards"].items():
+                observed = datetime.fromisoformat(board.get("observed_at", data["observed_at"]))
+                if observed > at:
+                    raise ValueError("bad board time")
+                if key not in times or observed > times[key]:
+                    times[key], previous[key] = observed, board
+        return {"boards":previous, "observed_at":max(times.values()).isoformat()}
     except Exception as exc:
-        if getattr(exc,"code",None)==404:return {}
+        if getattr(exc,"code",None)==404 and "assets" not in locals():return {}
         raise PreviousListingUnavailable(f"{type(exc).__name__}: {str(exc)[:160]}") from exc
 
 

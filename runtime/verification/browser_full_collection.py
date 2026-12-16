@@ -57,6 +57,16 @@ def acceptance_ok(report,expected):
             and report['cleanup']['passed'] and report['cleanup']['remaining_owned_processes']==0
             and report['browser_count']==1 and report['production_writes']==0 and report['discord_sends']==0)
 
+def selection(catalog, value):
+    ids = {r["id"] for r in catalog}
+    if not value:
+        return ids
+    requested = set(value.split(","))
+    if not requested <= ids:
+        raise ValueError("Workday source outside approved catalog")
+    return requested
+
+
 def main():
     assert os.environ.get('CLOUD_BROWSER_FULL_COLLECTION_APPROVED')=='true','Separate explicit approval required; first compatibility session has ended'
     assert os.environ.get('GITHUB_ACTIONS')=='true' and os.name=='nt','GitHub-hosted Windows only'
@@ -70,6 +80,7 @@ def main():
     if not state['ok']:raise SystemExit(state['reason'])
     catalog=json.loads((root/'full-browser-catalog.json').read_text())
     assert len(catalog)==19
+    requested=selection(catalog, os.environ.get("WORKDAY_SOURCE_IDS",""))
     out=Path('proof/workday-full-listings');out.mkdir(parents=True,exist_ok=True)
     started=time.monotonic();deadline=started+900;requests_count=[0];owned=[];browser=None;blocked=set()
     report={'at':dt.datetime.now(dt.timezone.utc).isoformat(),'scope':'Complete official listing identities; detail enrichment and production persistence NOT tested','browser_count':0,'production_writes':0,'discord_sends':0,'sources':[]}
@@ -86,6 +97,10 @@ def main():
             page.route('**/*',route)
             for index,source in enumerate(catalog):
                 item={**source,'complete':False};listing=Listing();responses=[];begin=time.monotonic();source_deadline=min(deadline,begin+180)
+                if source['id'] not in requested:
+                    item['skipped_by_plan']=True
+                    report['sources'].append(item)
+                    continue
                 if source['host'] in blocked:
                     item['error']='Host challenge observed earlier in this session; no repeat requests';report['sources'].append(item);continue
                 endpoint=f"/wday/cxs/{source['tenant']}/{source['site']}/jobs"
