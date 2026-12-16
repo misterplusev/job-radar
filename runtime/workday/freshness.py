@@ -48,9 +48,9 @@ def main():
         bundle = None
     decisions = evaluate(catalog, bundle, scope, minutes, datetime.now(timezone.utc))
     refresh = [k for k, v in decisions.items() if v != "fresh"]
-    report = [f"### Workday {scope} — {len(refresh)}/{len(decisions)} due at {minutes} min", ""]
+    report = [f"### Workday {scope} - {len(refresh)}/{len(decisions)} due at {minutes} min", ""]
     for source, state in decisions.items():
-        report.append(f"- {source} — {state}")
+        report.append(f"- {source} - {state}")
     print("\n".join(report))
     with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as out:
         print("\n".join(report), file=out)
