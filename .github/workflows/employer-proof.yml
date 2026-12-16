@@ -1,0 +1,18 @@
+name: Public employer landing page evidence
+on:
+  push:
+    branches: [codex/official-career-evidence-1216]
+permissions: {contents: read}
+jobs:
+  evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install requests==2.32.5 beautifulsoup4==4.14.3
+      - run: python runtime/verification/employer_pages.py
+      - uses: actions/upload-artifact@v4
+        with: {name: official-careers, path: employer-pages.json, retention-days: 7}
