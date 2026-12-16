@@ -1,6 +1,14 @@
 {
   "schema": "abet.job-scrapers.registry.v1",
-  "verified_date": "2026-12-12",
+  "verified_date": "2026-12-16",
+  "workday_preflight": {
+    "entrypoint": "runtime/workday/freshness.py",
+    "catalog": "runtime/workday/catalog.json",
+    "sports_teams": {"boards": 13, "also_sportsbook": 3, "max_minutes": 60},
+    "robotics": {"boards": 3, "max_minutes": 150},
+    "reader_max_minutes": 180,
+    "audit_receipt": "workday-freshness.json"
+  },
   "shared_database_project": "alxgteasytezekyunyjk",
   "modules": [
     {

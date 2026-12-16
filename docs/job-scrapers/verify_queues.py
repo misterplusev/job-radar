@@ -101,6 +101,21 @@ def coverage(module, now, fetch=read):
     return result
 
 
+def retention(feed, now, fetch=read):
+    """A falling active-blank count is ambiguous without the database retention receipts."""
+    if feed not in ("robotics", "tech"):
+        raise ValueError("no unseen rule for this feed")
+    count, rows = fetch("job_system_log", {
+        "source": "eq." + feed,
+        "logged_at": "gte." + (now - timedelta(hours=24)).isoformat(),
+        "select": "logged_at,unseen:detail->retention->>" + feed + "_jobs_closed_unseen",
+        "order": "logged_at.desc",
+    }, 100)
+    if not count or count != len(rows) or any(not str(r.get("unseen")).isdigit() for r in rows):
+        raise ValueError("incomplete retention receipts")
+    return {"receipts": count, "closed_unseen_24h": sum(int(r["unseen"]) for r in rows)}
+
+
 def main():
     report = {}
     registry = json.loads(Path(__file__).with_name("scrapers.json").read_text(encoding="utf-8"))
@@ -120,6 +135,11 @@ def main():
         except Exception as exc:
             quality = {}
             result["warnings"].append("coverage_read_failed:" + type(exc).__name__)
+        if feed in ("robotics", "tech"):
+            try:
+                result["retention"] = retention(feed, now)
+            except Exception as exc:
+                result["warnings"].append("retention_read_failed:" + type(exc).__name__)
         report[feed] = dict(result, source_window=source, coverage=quality, checked_at=now.isoformat())
         print(feed, json.dumps(report[feed]))
     Path("jobs-queue-health.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")

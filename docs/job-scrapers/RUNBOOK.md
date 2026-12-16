@@ -1,5 +1,10 @@
 # ABET jobs operations
 
+## 2026-12-16 UTC - employer freshness and retention evidence
+
+See [per-employer preflight](../../runtime/workday/EMPLOYER_FRESHNESS.md). The [hosted regression](https://github.com/misterplusev/job-radar/actions/runs/49875669225) passed. [Teams](https://github.com/misterplusev/job-radar/actions/runs/49875864743) and [robotics](https://github.com/misterplusev/job-radar/actions/runs/49875872845) exercised separate scopes. Inspect provider results before declaring recovery. The read-only jobs audit now includes workday-freshness.json and the 24-hour retention total for robotics and tech. An unavailable supplemental board may still succeed via the direct route. Missing observations stay unknown. On December 16 the 14-day unseen policy closed 503 robotics rows. This reduced active blank counts without confirming vacancies or filling text. Verify exact run receipts and preserve the prior baseline. The [approved export procedure](../../runtime/workday/RECOVERY_14.md) remains conditional.
+
+
 **Reviewed December 12, 2026 UTC.** Start with [status](STATUS.md), [description recovery and current source access](RECOVERY_20261212.md), [incident log and remaining gaps](REPAIRS_20261212.md), [pre-repair observations](REVIEW_20261211.md), the [registry](scrapers.json) and [execution requirements](AGENTS.md). Earlier receipts remain historical. The safety limits and operator holds still apply.
 
 ## Ownership and schedule

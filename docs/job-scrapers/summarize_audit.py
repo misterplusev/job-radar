@@ -25,6 +25,11 @@ def summary(health, queues):
     lines += ["", "Blank means null or empty. Unconfirmed includes missing observation times. Counts overlap.",
               "See the jobs-verification artifact for exact slots, age warnings and provider exceptions.",
               "Repeated empty employer boards require review. A failed source can retain active listings."]
+    lines.extend(["", "#### Closed after 14 days unseen, last 24 hours", ""])
+    for feed in ("robotics", "tech"):
+        counts = queues[feed].get("retention", {})
+        lines.append(f"- {feed} | {counts.get('closed_unseen_24h', 'unknown')} closed by age")
+    lines.append("Age-based closure can lower active blank counts during a source failure. Verify fills separately.")
     return "\n".join(lines)
 
 

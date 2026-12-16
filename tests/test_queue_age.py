@@ -62,7 +62,7 @@ class QueueProof(unittest.TestCase):
         render = runpy.run_path(str(DOCS / "summarize_audit.py"))["summary"]
         feeds = ("robotics", "tech", "sports_teams", "sportsbook")
         text = render({"modules":[dict(id=f, warnings=[]) for f in feeds]}, {f:{} for f in feeds})
-        self.assertEqual(text.count("unknown"), 28)
+        self.assertEqual(text.count("unknown"), 30)
 
     def test_description_and_observation_are_separate(self):
         coverage = runpy.run_path(str(DOCS / "verify_queues.py"))["coverage"]
@@ -87,3 +87,15 @@ class QueueProof(unittest.TestCase):
         with patch("jobradar.fetch_worker.subprocess.run",return_value=response):
             with self.assertRaisesRegex(RuntimeError, "failed: WorkdayChallenge: HTTP 429"):
                 fetch_provider(WorkdayProvider("autostore"),"test")
+
+    def test_retention_counts_are_separate_and_missing_is_unknown(self):
+        retention = runpy.run_path(str(DOCS / "verify_queues.py"))["retention"]
+        def fetch(table, params, limit):
+            self.assertEqual((table, limit), ("job_system_log", 100))
+            self.assertEqual(params["source"], "eq.robotics")
+            self.assertIn("robotics_jobs_closed_unseen", params["select"])
+            return 2, [{"unseen":"503"}, {"unseen":"0"}]
+        self.assertEqual(retention("robotics", NOW, fetch), dict(receipts=2,closed_unseen_24h=503))
+        for missing in [(0, []), (101, [{"unseen":"1"}]), (1, [{"unseen":None}])]:
+            with self.assertRaises(ValueError):
+                retention("tech", NOW, lambda *args: missing)

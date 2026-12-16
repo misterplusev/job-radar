@@ -1,5 +1,6 @@
 """Preflight for the existing guarded hosted collector. No job or delivery writes."""
 from datetime import datetime, timezone
+import json
 import os
 from pathlib import Path
 import re
@@ -59,5 +60,35 @@ def main():
         print("sources=" + ",".join(refresh), file=out)
 
 
+def audit():
+    """Observe the same production input as both preflights without collecting or dispatching."""
+    catalog = load_catalog()
+    bundle = read_bundle(catalog)
+    now = datetime.now(timezone.utc)
+    boards = (bundle or {}).get("boards", {})
+    rows = []
+    for scope, minutes in (("sports_teams", "60"), ("robotics", "150")):
+        plan = evaluate(catalog, bundle, scope, minutes, now)
+        for row in catalog:
+            if row["id"] in plan:
+                board = boards.get(board_key(row), {})
+                rows.append(dict(id=row["id"], scope=scope, minutes=int(minutes), state=plan[row["id"]],
+                                 observed_at=board.get("observed_at"), count=board.get("total")))
+    if len({r["id"] for r in rows}) != len(rows) or len(rows) != 19:
+        raise ValueError("incomplete audit scope")
+    Path("workday-freshness.json").write_text(json.dumps(dict(checked_at=now.isoformat(), boards=rows),
+                                                        indent=2), encoding="utf-8")
+    with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as out:
+        print("### Supplemental Workday inventory at audit time", file=out)
+        print("Cache availability is separate from provider success. Direct observations can still succeed.", file=out)
+        for r in rows:
+            line = f"- {r['id']} | {r['state']} | {r['observed_at']} | {r['count']}"
+            print(line, file=out)
+            print(line)
+
+
 if __name__ == "__main__":
-    main()
+    if os.environ.get("WORKDAY_READ_ONLY_AUDIT") == "1":
+        audit()
+    else:
+        main()

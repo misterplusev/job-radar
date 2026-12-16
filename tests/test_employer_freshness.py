@@ -89,3 +89,17 @@ class Decisions(unittest.TestCase):
                     patch("runtime.workday.freshness.read_bundle",side_effect=requests.Timeout):
                 main()
             self.assertEqual(output.read_text().splitlines(),["stale=true","sources="+",".join(r["id"] for r in ROBOT)])
+
+    def test_read_only_audit_uses_each_observation_and_preserves_true_zero(self):
+        from runtime.workday.freshness import audit
+        from contextlib import chdir
+        data = inventory([HAWKS])
+        with tempfile.TemporaryDirectory() as d, chdir(d), patch.dict(os.environ,GITHUB_STEP_SUMMARY="summary"), \
+                patch("runtime.workday.freshness.read_bundle",return_value=data), \
+                patch("runtime.workday.freshness.datetime",wraps=datetime) as clock:
+            clock.now.return_value = NOW
+            audit()
+            rows = json.loads(Path("workday-freshness.json").read_text())["boards"]
+            self.assertEqual(len(rows),19)
+            self.assertEqual([r["count"] for r in rows if r["state"]=="fresh"],[0])
+            self.assertEqual(sum(r["count"] is None for r in rows),18)
