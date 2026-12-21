@@ -37,13 +37,13 @@ class NovigProvider:
                 continue
             title = (posting.get("title") or "").strip()
             if not title:
-                continue
+                raise ValueError("Novig posting missing title")
 
-            url = posting.get("jobUrl") or ""
+            url = (posting.get("jobUrl") or "").strip()
             if not url:
                 job_id = posting.get("id")
                 if not job_id:
-                    continue
+                    raise ValueError("Novig posting missing url and id")
                 url = f"https://jobs.ashbyhq.com/novig/{job_id}"
 
             location = (posting.get("location") or "").strip()

@@ -37,13 +37,13 @@ class SleeperProvider:
                 continue
             title = (posting.get("title") or "").strip()
             if not title:
-                continue
+                raise ValueError("Sleeper posting missing title")
 
-            url = posting.get("jobUrl") or ""
+            url = (posting.get("jobUrl") or "").strip()
             if not url:
                 job_id = posting.get("id")
                 if not job_id:
-                    continue
+                    raise ValueError("Sleeper posting missing url and id")
                 url = f"https://jobs.ashbyhq.com/sleeper/{job_id}"
 
             location = (posting.get("location") or "").strip()

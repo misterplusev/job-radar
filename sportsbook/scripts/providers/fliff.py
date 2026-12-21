@@ -22,12 +22,12 @@ class FliffProvider:
 
         jobs: List[Job] = []
         for item in response.json():
-            text = item.get("text") or ""
+            text = (item.get("text") or "").strip()
             if not text:
-                continue
-            hosted_url = item.get("hostedUrl") or ""
+                raise ValueError("Fliff posting missing title")
+            hosted_url = (item.get("hostedUrl") or "").strip()
             if not hosted_url:
-                continue
+                raise ValueError("Fliff posting missing hostedUrl")
             location = (item.get("categories") or {}).get("location") or item.get("country") or ""
             desc = item.get("descriptionPlain") or item.get("additionalPlain") or ""
             created_ms = item.get("createdAt")
