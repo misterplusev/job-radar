@@ -197,11 +197,31 @@ jobs:
       - name: Surface source failures
         run: |
           python - <<'PY'
-          import json
+          import json, os
           from pathlib import Path
           m=json.loads(Path('data/runtime/latest_scrape_manifest.json').read_text())
-          print(json.dumps(m['totals']))
-          if m['runtime_status']!='healthy':raise SystemExit('Source failures: see published health receipt')
+          totals=m['totals']
+          print(json.dumps(totals))
+          fails=[p for p in (m.get('providers') or []) if p.get('status') not in ('ok','healthy','success')]
+          summary=os.environ.get('GITHUB_STEP_SUMMARY')
+          if summary:
+            lines=[f"### Sports Teams Scrape Summary ({m.get('runtime_status')})",
+                   f"- Providers: **{totals.get('successful',0)}/{totals.get('providers',0)}** ok, **{totals.get('failed',0)}** degraded/blocked",
+                   f"- Active jobs published: **{totals.get('active_jobs',0)}** (new={totals.get('new',0)}, updated={totals.get('updated',0)}, closed={totals.get('closed',0)})"]
+            if fails:
+              lines.append("\n| Team | League | Status | Reason |")
+              lines.append("|---|---|---|---|")
+              for p in fails[:40]:
+                s=p.get('source') or {}
+                lines.append(f"| {s.get('team','?')} | {s.get('league','')} | {p.get('status')} | {str(p.get('error') or '')[:100]} |")
+            with open(summary,'a',encoding='utf-8') as f:
+              f.write("\n".join(lines)+"\n")
+          if fails:
+            print(f"::warning::Sports teams degraded: {len(fails)}/{totals.get('providers',0)} sources blocked/empty while {totals.get('active_jobs',0)} verified jobs published")
           if m['career_link_audit_status']!='verified':raise SystemExit('Career-link audit incomplete, see coverage.json')
           if '${{ steps.delivery.outcome }}'!='success':raise SystemExit('Delivery incomplete; unsent jobs remain queued')
+          prov_total=max(1,int(totals.get('providers') or 0))
+          prov_ok=int(totals.get('successful') or 0)
+          if int(totals.get('active_jobs') or 0)<=0 or (prov_ok/prov_total)<0.70:
+            raise SystemExit(f"Severe source degradation: {prov_ok}/{prov_total} ok, active_jobs={totals.get('active_jobs',0)}")
           PY

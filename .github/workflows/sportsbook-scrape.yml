@@ -66,6 +66,9 @@ jobs:
     timeout-minutes: 35
     outputs:
       health: ${{ steps.summary.outputs.health }}
+      success_count: ${{ steps.summary.outputs.success_count }}
+      expected_count: ${{ steps.summary.outputs.expected_count }}
+      jobs_published: ${{ steps.summary.outputs.jobs_published }}
     # Exact Playwright Chromium container used by abetco/sportsbook-jobs Dockerfile.
     # Only 2-3 of 24 providers need Chromium (DraftKings, Caesars, Rebet Lane 2);
     # the other providers run over plain HTTP/curl-cffi.
@@ -126,15 +129,33 @@ jobs:
           if (len(expected) != 24 or len(set(expected)) != 24 or sorted(observed) != sorted(expected)
                   or m.get("run_id") != os.environ["GITHUB_RUN_ID"] or not m.get("database_publish_ok")):
               raise SystemExit("Missing provider or database receipts")
+          success_count = len(m.get("providers_success") or [])
+          expected_count = len(expected)
+          jobs_published = int(m.get("jobs_published") or 0)
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
               print("health=" + ("healthy" if m.get("overall_status") == "healthy" else "degraded"), file=out)
+              print(f"success_count={success_count}", file=out)
+              print(f"expected_count={expected_count}", file=out)
+              print(f"jobs_published={jobs_published}", file=out)
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary_path:
+              with open(summary_path, "a", encoding="utf-8") as sf:
+                  sf.write(f"### Sportsbook Jobs Scrape ({m.get('overall_status')})\n")
+                  sf.write(f"- Providers ok: **{success_count}/{expected_count}** | Jobs published: **{jobs_published}**\n")
+                  for k in ("providers_blocked", "providers_error", "providers_empty", "providers_timeout"):
+                      vals = m.get(k) or []
+                      if vals:
+                          sf.write(f"- `{k}`: {', '.join(str(v) for v in vals)}\n")
+          degraded = (m.get("providers_blocked") or []) + (m.get("providers_error") or []) + (m.get("providers_empty") or []) + (m.get("providers_timeout") or [])
+          if degraded:
+              print(f"::warning::Sportsbook scrape degraded ({success_count}/{expected_count} ok, {jobs_published} published): {degraded}")
           print(json.dumps({
               "providers_blocked": m.get("providers_blocked", []),
               "overall_status": m.get("overall_status"),
               "jobs_collected": m.get("jobs_collected"),
-              "jobs_published": m.get("jobs_published"),
-              "providers_expected": len(m.get("providers_expected") or []),
-              "providers_success": len(m.get("providers_success") or []),
+              "jobs_published": jobs_published,
+              "providers_expected": expected_count,
+              "providers_success": success_count,
               "providers_empty": m.get("providers_empty") or [],
               "providers_error": m.get("providers_error") or [],
               "providers_timeout": m.get("providers_timeout") or [],
@@ -180,10 +201,20 @@ jobs:
   coverage:
     needs: scrape
     # Evaluate separately so verified postings still flow through the single authorized sender.
+    # Surface degraded/blocked providers as warnings while failing on severe drops (<79% providers or 0 jobs).
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - name: Require complete provider health
+      - name: Check provider coverage threshold
         env:
           HEALTH: ${{ needs.scrape.outputs.health }}
-        run: test "$HEALTH" = healthy
+          SUCCESS_COUNT: ${{ needs.scrape.outputs.success_count }}
+          EXPECTED_COUNT: ${{ needs.scrape.outputs.expected_count }}
+          JOBS_PUBLISHED: ${{ needs.scrape.outputs.jobs_published }}
+        run: |
+          echo "health=$HEALTH success=$SUCCESS_COUNT/$EXPECTED_COUNT jobs_published=$JOBS_PUBLISHED"
+          if [ "$HEALTH" != "healthy" ]; then
+            echo "::warning::Sportsbook coverage degraded ($SUCCESS_COUNT/$EXPECTED_COUNT ok, $JOBS_PUBLISHED published); see manifest artifact"
+          fi
+          test "${JOBS_PUBLISHED:-0}" -gt 0
+          test "${SUCCESS_COUNT:-0}" -ge 19

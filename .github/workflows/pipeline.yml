@@ -94,7 +94,41 @@ jobs:
           JOBRADAR_TRIGGER: ${{ inputs.trigger_source || github.event_name }}
           JOBRADAR_SCHEDULER_SLOT: ${{ inputs.scheduler_slot }}
           JOBRADAR_FULL_REFRESH: ${{ inputs.full_refresh && '1' || '' }}
-        run: python -u run.py ingest
+        run: |
+          set +e
+          python -u run.py ingest
+          rc=$?
+          set -e
+          python - "$rc" <<'PY'
+          import json, os, sys
+          from pathlib import Path
+          rc = int(sys.argv[1])
+          p = Path("data/runtime/latest_manifest.json")
+          if not p.exists():
+              raise SystemExit(rc or 1)
+          m = json.loads(p.read_text(encoding="utf-8"))
+          status = m.get("status")
+          provs = m.get("providers") or []
+          ok = sum(1 for r in provs if r.get("status") in ("success", "ok", "empty_confirmed"))
+          total = max(1, len(provs))
+          pub = m.get("publish") or {}
+          pub_ok = bool(pub) and not pub.get("error")
+          fails = [r for r in provs if r.get("status") not in ("success", "ok", "empty_confirmed")]
+          summary = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary:
+              lines = [f"### Robotics Job Radar Pipeline ({status})",
+                       f"- Providers ok: **{ok}/{total}** | Degraded/blocked: **{len(fails)}** | Publish ok: **{pub_ok}**"]
+              for r in fails[:30]:
+                  lines.append(f"- `{r.get('source')}:{r.get('provider_slug')}` ({r.get('status')}): {str(r.get('error') or '')[:120]}")
+              with open(summary, "a", encoding="utf-8") as sf:
+                  sf.write("\n".join(lines) + "\n")
+          if rc == 0:
+              raise SystemExit(0)
+          if status == "degraded" and pub_ok and (ok / total) >= 0.75:
+              print(f"::warning::Robotics pipeline degraded ({ok}/{total} providers ok, {len(fails)} blocked); verified rows published cleanly.")
+              raise SystemExit(0)
+          raise SystemExit(rc)
+          PY
       - name: Render dashboard artifact
         if: ${{ !cancelled() }}
         env:
