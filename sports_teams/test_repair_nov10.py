@@ -30,18 +30,27 @@ class SourceRepairTests(unittest.TestCase):
         pipe=types.SimpleNamespace(ingest=lambda *a,**kw:(0,0),now=lambda:'2026-11-11T08:00:00Z')
         return con,pipe
 
-    def result(self,key,status='success'):
+    def result(self,key,status='success',confirmed_empty=False):
         return {'source':{'key':key,'kind':'test'},'status':status,'rows':[],
-                'duration_ms':1,'error':None,'observed_at':'2026-11-11T08:00:00Z'}
+                'duration_ms':1,'error':None,'observed_at':'2026-11-11T08:00:00Z',
+                'confirmed_empty':confirmed_empty}
 
     def test_phantom_inferred_observation_cannot_keep_absent_job_active(self):
         con,pipe=self.fixture()
         con.executemany('insert into team_job_observations values(?,?,?,?)',[
             ('inferred','https://example.com/job',1,None),('actual','https://example.com/job',1,'2026-11-10')])
-        live_refresh.apply_results(con,[self.result('actual')],pipe)
+        live_refresh.apply_results(con,[self.result('actual', confirmed_empty=True)],pipe)
         self.assertEqual(con.execute('select is_active from team_jobs').fetchone()[0],0)
-        live_refresh.apply_results(con,[self.result('actual')],pipe)
+        live_refresh.apply_results(con,[self.result('actual', confirmed_empty=True)],pipe)
         self.assertEqual(con.execute('select sum(is_active) from team_job_observations').fetchone()[0],0)
+
+    def test_unconfirmed_empty_success_does_not_close_or_deactivate(self):
+        con,pipe=self.fixture()
+        con.execute('insert into team_job_observations values(?,?,?,?)',('actual','https://example.com/job',1,'2026-11-10'))
+        live_refresh.apply_results(con,[self.result('actual')],pipe)
+        self.assertEqual(con.execute('select is_active from team_jobs').fetchone()[0],1)
+        self.assertEqual(con.execute('select is_active from team_job_observations where source_id=\'actual\'').fetchone()[0],1)
+        self.assertEqual(con.execute('select status from team_job_scrape_runs').fetchone()[0],'empty_unverified')
 
     def test_failed_cross_listing_preserves_job(self):
         con,pipe=self.fixture()
@@ -55,7 +64,7 @@ class SourceRepairTests(unittest.TestCase):
         con.execute('insert into team_job_observations values(?,?,?,?)',('old','https://example.com/job',1,'2026-11-10'))
         live_refresh.apply_results(con,[self.result('replacement','error')],pipe,{'old':'replacement'},registered_sources={'replacement'})
         self.assertEqual(con.execute('select is_active from team_jobs').fetchone()[0],1)
-        live_refresh.apply_results(con,[self.result('replacement')],pipe,{'old':'replacement'},registered_sources={'replacement'})
+        live_refresh.apply_results(con,[self.result('replacement', confirmed_empty=True)],pipe,{'old':'replacement'},registered_sources={'replacement'})
         self.assertEqual(con.execute('select is_active from team_jobs').fetchone()[0],0)
 
 
