@@ -26,8 +26,10 @@ create index if not exists team_job_runs_date_idx on public.team_job_scrape_runs
 create table if not exists public.team_job_notifications (
  id bigserial primary key,url text not null unique,status text not null,
  pending_since timestamptz default now(),
- delivered_at timestamptz
+ delivered_at timestamptz,
+ discord_message_id text
 );
+alter table public.team_job_notifications add column if not exists discord_message_id text;
 create table if not exists public.team_applications (
  id bigserial primary key,user_id uuid not null default auth.uid() references auth.users(id),
  company text not null,job_url text not null,job_title text,status text not null default 'applied',
