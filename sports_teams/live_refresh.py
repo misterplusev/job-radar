@@ -225,6 +225,7 @@ def fetch_source(source):
     start = time.monotonic()
     try:
         observed_at = None
+        confirmed_empty = False
         with BoundedSession(source["key"]) as client:
             kind = source['kind']
             if kind in official_ats.SCRAPERS:
@@ -260,6 +261,7 @@ def fetch_source(source):
                     raise ValueError('Duplicate Greenhouse job URL')
                 jobs = [dict(title=j.get('title'), url=j.get('absolute_url'), location=(j.get('location') or {}).get('name'),
                              description=j.get('content'), posted_at=j.get('first_published')) for j in data['jobs']]
+                confirmed_empty = (len(jobs) == 0 and type(expected) is int and expected == 0)
             elif kind == 'workday':
                 from jobradar.workday_snapshot import board as snapshot_board
                 snapshot = snapshot_board(source['host'], source['tenant'], source['site'])
@@ -268,6 +270,7 @@ def fetch_source(source):
                     public_base = source.get('public_base') or f'https://{source["host"]}/{source["site"]}'
                     jobs = [dict(title=p['title'], url=public_base + p['externalPath'],
                                  location=p.get('locationsText')) for p in postings]
+                    confirmed_empty = (len(jobs) == 0)
                 else:
                     jobs, seen = [], set()
                     total=None
@@ -297,6 +300,7 @@ def fetch_source(source):
                             raise ValueError('incomplete Workday pagination')
                     else:
                         raise ValueError('Workday pagination cap reached')
+                    confirmed_empty = (len(jobs) == 0 and total == 0)
             else:
                 raise ValueError('unsupported provider')
         observed_at = observed_at or datetime.now(timezone.utc).isoformat()
@@ -316,8 +320,13 @@ def fetch_source(source):
                        registered_teams=source.get('registered_teams') or [])
             row['description'] = row.get('description') or row.get('description_clean') or ''
             rows.append(row)
+        if not rows and not confirmed_empty:
+            return {'source': source, 'rows': [], 'status': 'empty_unverified',
+                    'observed_at': observed_at, 'duration_ms': int((time.monotonic() - start) * 1000),
+                    'error': 'source returned zero postings without explicit empty confirmation', 'confirmed_empty': False}
         return {'source': source, 'rows': rows, 'status': 'success',
-                'observed_at': observed_at, 'duration_ms': int((time.monotonic() - start) * 1000), 'error': None}
+                'observed_at': observed_at, 'duration_ms': int((time.monotonic() - start) * 1000),
+                'error': None, 'confirmed_empty': confirmed_empty}
     except Exception as exc:
         return {'source': source, 'rows': [], 'status': 'error', 'observed_at': datetime.now(timezone.utc).isoformat(),
                 'duration_ms': int((time.monotonic() - start) * 1000), 'error': f'{type(exc).__name__}: {exc}'[:500]}
@@ -387,6 +396,11 @@ def one_row_per_ukg_job(con, results):
 
 def apply_results(con, results, pipeline, retired_sources=None, registered_sources=None):
     con.execute('create table if not exists team_job_observations (source_id text not null,url text not null,is_active integer not null default 1,observed_at text,primary key(source_id,url))')
+    for result in results:
+        if (result.get('status') == 'success' and not result.get('rows')
+                and result.get('confirmed_empty') is not True):
+            result['status'] = 'empty_unverified'
+            result['error'] = result.get('error') or 'source returned zero postings without explicit empty confirmation'
     one_row_per_ukg_job(con, results)
     columns = {r[1] for r in con.execute('pragma table_info(team_jobs)')}
     if 'source_id' not in columns:
