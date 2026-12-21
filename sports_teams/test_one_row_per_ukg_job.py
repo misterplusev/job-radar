@@ -21,9 +21,10 @@ def row(board, n, account=ACCOUNT):
                 url=f'https://{account}/JobBoard/{board}/OpportunityDetail?opportunityId={job_id(n)}')
 
 
-def result(board, rows, at, status='success', account=ACCOUNT):
+def result(board, rows, at, status='success', account=ACCOUNT, confirmed_empty=False):
     return dict(source={'kind': 'ukg', 'key': f'ukg:{account}/JobBoard/{board}'}, rows=rows if status == 'success' else [],
-                status=status, observed_at=at, duration_ms=1, error=None if status == 'success' else 'timeout')
+                status=status, observed_at=at, duration_ms=1, error=None if status == 'success' else 'timeout',
+                confirmed_empty=confirmed_empty)
 
 
 class OneRowPerUkgJob(unittest.TestCase):
@@ -63,7 +64,7 @@ class OneRowPerUkgJob(unittest.TestCase):
 
     def test_job_moves_when_its_board_stops_listing_it(self):
         self.run_boards(result(B, [row(B, 1)], '2026-11-18T10:00:00+00:00'))
-        self.run_boards(result(B, [], '2026-11-19T10:00:00+00:00'), result(A, [row(A, 1)], '2026-11-19T10:00:01+00:00'))
+        self.run_boards(result(B, [], '2026-11-19T10:00:00+00:00', confirmed_empty=True), result(A, [row(A, 1)], '2026-11-19T10:00:01+00:00'))
         self.assertEqual(self.active(), [(A[:8], 1)])
 
     def test_same_job_number_at_another_employer_is_a_different_job(self):
