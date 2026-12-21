@@ -113,7 +113,16 @@ class SealCarriesSkippedPostings(unittest.TestCase):
     def test_board_with_one_skipped_posting_is_sealed(self):
         data = self.sealed({}, skipped_in_receipt=1, skipped_in_data=1)
         self.assertEqual(len(data["boards"]), 19)
-        self.assertEqual(data["boards"][BOARD]["total"], 3)
+        board = data["boards"][BOARD]
+        self.assertEqual((board["total"], board["advertised_total"], board["collected"], board["skipped_malformed"], board["empty_confirmed"]), (3, 4, 3, 1, False))
+
+    def test_clean_zero_board_carries_explicit_empty_confirmation(self):
+        board = self.sealed({}, skipped_in_receipt=0, skipped_in_data=0, jobs=[])["boards"][BOARD]
+        self.assertEqual((board["total"], board["advertised_total"], board["collected"], board["skipped_malformed"], board["empty_confirmed"]), (0, 0, 0, 0, True))
+
+    def test_skipped_rows_never_become_confirmed_empty(self):
+        board = self.sealed({}, skipped_in_receipt=1, skipped_in_data=1, jobs=[])["boards"][BOARD]
+        self.assertFalse(board["empty_confirmed"])
 
     def test_receipt_and_data_must_agree_on_the_skip_count(self):
         with self.assertRaises(AssertionError):
@@ -166,8 +175,28 @@ class SealCarriesSkippedPostings(unittest.TestCase):
         def unavailable():
             raise seal.PreviousListingUnavailable("HTTPError: 503")
         data = self.sealed(unavailable, skipped_in_receipt=0, skipped_in_data=0)
-        self.assertEqual(data["boards"][BOARD], {"total": 3, "jobs": [posting(n) for n in range(3)]})
+        self.assertEqual(data["boards"][BOARD], {"total": 3, "jobs": [posting(n) for n in range(3)], "advertised_total": 3, "collected": 3, "skipped_malformed": 0, "empty_confirmed": False})
         self.assertNotIn("previous_observed_at", data)
+
+    def test_reader_requires_explicit_empty_confirmation_metadata(self):
+        reader = load("workday_snapshot_under_test", "jobradar/workday_snapshot.py")
+        now = datetime.now(timezone.utc).isoformat()
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            self.build(folder, skipped_in_receipt=0, skipped_in_data=0, jobs=[])
+            report = json.loads((folder / "report.json").read_text())
+            report["at"] = now
+            (folder / "report.json").write_text(json.dumps(report))
+            data = seal.seal(folder, folder / "catalog.json", {})
+            (folder / "listing.json.gz").write_bytes(gzip.compress(json.dumps(data).encode()))
+            with patch.dict(os.environ, {"WORKDAY_LISTINGS_FILE": str(folder / "listing.json.gz")}):
+                _, rows, meta = reader.board_detail("h0.example", "t", "s")
+            self.assertEqual(rows, []); self.assertTrue(meta["empty_confirmed"])
+            legacy = {"schema": 1, "observed_at": now, "boards": {BOARD: {"total": 0, "jobs": []}}}
+            (folder / "legacy.json.gz").write_bytes(gzip.compress(json.dumps(legacy).encode()))
+            with patch.dict(os.environ, {"WORKDAY_LISTINGS_FILE": str(folder / "legacy.json.gz")}):
+                _, rows, meta = reader.board_detail("h0.example", "t", "s")
+            self.assertEqual(rows, []); self.assertFalse(meta["empty_confirmed"])
 
     def test_the_scrapers_reader_accepts_a_listing_with_carried_and_held_jobs(self):
         before = previous([posting(0), posting(1), posting(2), posting(7, title="Dealer"), posting(8)])

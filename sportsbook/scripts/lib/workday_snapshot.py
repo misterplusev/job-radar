@@ -55,7 +55,7 @@ def _fetch(path):
             return _unpack(raw)
 
 
-def board(host, tenant, site):
+def board_detail(host, tenant, site):
     path = os.environ.get("WORKDAY_LISTINGS_FILE")
     if not path and os.environ.get("WORKDAY_LISTINGS_ENABLED") != "1":
         return None
@@ -98,5 +98,14 @@ def board(host, tenant, site):
     except (KeyError, TypeError, ValueError) as exc:
         print(f"[WORKDAY_SNAPSHOT] {host}/{site} unavailable: {type(exc).__name__}", flush=True)
         return None
+    empty_confirmed = (data.get("empty_confirmed") is True and data.get("advertised_total") == 0
+                       and data.get("skipped_malformed", 0) == 0 and len(rows) == 0)
+    meta = {"empty_confirmed": empty_confirmed, "advertised_total": data.get("advertised_total"),
+            "collected": data.get("collected"), "skipped_malformed": data.get("skipped_malformed")}
     print(f"[WORKDAY_SNAPSHOT] {host}/{site}: {len(rows)} verified URLs observed {observed.isoformat()}", flush=True)
-    return stamp, rows
+    return stamp, rows, meta
+
+
+def board(host, tenant, site):
+    result = board_detail(host, tenant, site)
+    return None if result is None else result[:2]

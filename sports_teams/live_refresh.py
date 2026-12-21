@@ -263,14 +263,14 @@ def fetch_source(source):
                              description=j.get('content'), posted_at=j.get('first_published')) for j in data['jobs']]
                 confirmed_empty = (len(jobs) == 0 and type(expected) is int and expected == 0)
             elif kind == 'workday':
-                from jobradar.workday_snapshot import board as snapshot_board
+                from jobradar.workday_snapshot import board_detail as snapshot_board
                 snapshot = snapshot_board(source['host'], source['tenant'], source['site'])
                 if snapshot is not None:
-                    observed_at, postings = snapshot
+                    observed_at, postings, snapshot_meta = snapshot
                     public_base = source.get('public_base') or f'https://{source["host"]}/{source["site"]}'
                     jobs = [dict(title=p['title'], url=public_base + p['externalPath'],
                                  location=p.get('locationsText')) for p in postings]
-                    confirmed_empty = (len(jobs) == 0)
+                    confirmed_empty = bool(snapshot_meta.get('empty_confirmed')) and len(jobs) == 0
                 else:
                     jobs, seen = [], set()
                     total=None

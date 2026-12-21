@@ -78,7 +78,7 @@ def source_window(module, now, fetch=read):
     failed = sorted(r["provider"] for r in latest if r["status"] not in ("success", "empty"))
     if failed:
         warnings.append("unverified_sources")
-    if repeated and module["id"] in ("robotics", "tech"):
+    if repeated and module["id"] in ("robotics", "tech", "sports_teams"):
         warnings.append("check_empty_employer_board_for_move")
     return {"latest_rows":len(latest), "failed":failed, "repeated_empty":repeated, "warnings":warnings}
 

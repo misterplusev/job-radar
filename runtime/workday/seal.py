@@ -92,7 +92,11 @@ def seal(source, catalog, previous=None):
         key="/".join(expected[k] for k in ("host","tenant","site"))
         if key in boards:raise ValueError("duplicate board")
         jobs=[{k:j[k] for k in KEYS if k in j} for j in data["jobs"]]
-        board={"total":len(jobs),"jobs":jobs}
+        advertised=receipt["advertised_total"]
+        collected=receipt["collected"]
+        board={"total":len(jobs),"jobs":jobs,"advertised_total":advertised,
+               "collected":collected,"skipped_malformed":skipped,
+               "empty_confirmed":(advertised==0 and skipped==0 and len(jobs)==0)}
         if skipped:
             if previous is None:
                 raise PreviousListingUnavailable(f"{key} skipped {skipped} posting(s) and the previous listing could not be read"
@@ -102,7 +106,9 @@ def seal(source, catalog, previous=None):
             extra,counts=carry_over(jobs,rows,skipped,((previous.get("boards") or {}).get(key) or {}).get("jobs") or [],report["at"])
             jobs.extend(extra)
             assert len({j["externalPath"] for j in jobs})==len(jobs)
-            board={"total":len(jobs),"jobs":jobs,"skipped":skipped,**counts}
+            board={"total":len(jobs),"jobs":jobs,"advertised_total":advertised,
+                   "collected":collected,"skipped_malformed":skipped,
+                   "empty_confirmed":False,"skipped":skipped,**counts}
             for name in totals:totals[name]+=counts[name]
             print(f"[WORKDAY_SEAL] {key}: {skipped} posting(s) skipped by the collector: {counts}",flush=True)
         boards[key]=board

@@ -46,6 +46,9 @@ class QueueProof(unittest.TestCase):
         rows[0] = dict(rows[0], provider="new:board", job_count=22)
         self.assertEqual(window(cfg, NOW, lambda *a: (2, rows))["warnings"], [])
         self.assertIn("stale_or_mixed_provider_window", window(cfg, NOW+timedelta(hours=14), lambda *a:(2, rows))["warnings"])
+        team_cfg = dict(id="sports_teams", runs_table="team_job_scrape_runs", expected_sources=1)
+        team_rows = [dict(provider="tw:board", status="success", job_count=0, created_at=NOW.isoformat())]*2
+        self.assertIn("check_empty_employer_board_for_move", window(team_cfg, NOW, lambda *a:(2, team_rows))["warnings"])
 
     def test_completion_audit_cannot_dispatch_or_publish(self):
         workflows = DOCS.parents[1] / ".github/workflows"
