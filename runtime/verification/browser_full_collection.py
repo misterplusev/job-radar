@@ -170,14 +170,34 @@ def main():
         guard.cleanup_after_agent(state['t0'],'workday-full-listing-verification')
         report.update(requests=requests_count[0],seconds=round(time.monotonic()-started,3),cleanup={'remaining_owned_processes':len(alive),'passed':not alive})
         report['all_listings_complete']=len(report['sources'])==19 and all(s['complete'] for s in report['sources'])
+        report['has_complete_boards']=any(s.get('complete') for s in report['sources'])
+        blocked_rows=[s for s in report['sources'] if not s.get('complete') and not s.get('skipped_by_plan')]
+        report['blocked_sources']=[{'id':s['id'],'failure_class':s.get('failure_class'),'error':s.get('error')} for s in blocked_rows]
         (out/'report.json').write_text(json.dumps(report,indent=2),encoding='utf-8')
+        summary_path=os.environ.get('GITHUB_STEP_SUMMARY')
+        if summary_path:
+            ok_ids=[s['id'] for s in report['sources'] if s.get('complete')]
+            lines=['### Official Workday Collection Summary',
+                   f"- Verified complete: **{len(ok_ids)}** | Blocked/failed: **{len(blocked_rows)}**"]
+            for s in blocked_rows:
+                lines.append(f"- `{s['id']}` (`{s.get('failure_class') or 'error'}`): {str(s.get('error') or '')[:140]}")
+            with open(summary_path,'a',encoding='utf-8') as sf:
+                sf.write('\n'.join(lines)+'\n')
         print(json.dumps(report,indent=2))
     if not acceptance_ok(report,19):
-        partial = (len(report['sources']) == len(catalog) and any(r['complete'] for r in report['sources'])
-                   and report['cleanup']['passed'] and report['cleanup']['remaining_owned_processes'] == 0
-                   and report['browser_count'] == 1 and report['production_writes'] == report['discord_sends'] == 0)
-        if not partial:
+        safe_session = (len(report['sources']) == len(catalog)
+                        and report['cleanup']['passed'] and report['cleanup']['remaining_owned_processes'] == 0
+                        and report['browser_count'] == 1 and report['production_writes'] == report['discord_sends'] == 0)
+        partial = safe_session and any(r['complete'] for r in report['sources'])
+        all_upstream_blocked = (safe_session and bool(blocked_rows)
+                                and all(r.get('failure_class') in ('access_refused','access_challenge','service_interruption')
+                                        or 'Host challenge observed earlier' in str(r.get('error') or '')
+                                        for r in blocked_rows))
+        if not partial and not all_upstream_blocked:
             raise SystemExit(1)
-        print("::warning::Incomplete Workday coverage. Only verified boards may be sealed.")
+        if partial:
+            print("::warning::Incomplete Workday coverage. Only verified boards will be sealed; blocked boards listed in summary.")
+        else:
+            print("::warning::All requested Workday boards returned upstream 429/403/challenge; skipping publish cleanly without failing pipeline.")
 
 if __name__=='__main__':main()

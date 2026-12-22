@@ -19,6 +19,8 @@ jobs:
     if: ${{ inputs.mode == 'collect' && vars.WORKDAY_CLOUD_BROWSER_ENABLED == '1' }}
     runs-on: windows-latest
     timeout-minutes: 20
+    outputs:
+      has_complete: ${{ steps.check.outputs.has_complete }}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
@@ -31,12 +33,25 @@ jobs:
           CLOUD_BROWSER_FULL_COLLECTION_APPROVED: 'true'
           WORKDAY_SOURCE_IDS: ${{ inputs.sources }}
         run: python runtime/verification/browser_full_collection.py
+      - id: check
+        if: ${{ always() }}
+        shell: python
+        run: |
+          import json, os
+          from pathlib import Path
+          p = Path("proof/workday-full-listings/report.json")
+          has = False
+          if p.exists():
+              r = json.loads(p.read_text(encoding="utf-8"))
+              has = any(s.get("complete") is True for s in r.get("sources") or [])
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"has_complete={'true' if has else 'false'}\n")
       - uses: actions/upload-artifact@v4
         if: ${{ always() }}
         with: {name: workday-full-listing-proof, path: proof/workday-full-listings/, retention-days: 3}
   publish:
     needs: collect
-    if: ${{ !cancelled() && ((inputs.mode == 'import' && github.event_name == 'workflow_dispatch') || needs.collect.result == 'success') }}
+    if: ${{ !cancelled() && ((inputs.mode == 'import' && github.event_name == 'workflow_dispatch') || (needs.collect.result == 'success' && needs.collect.outputs.has_complete == 'true')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 4
     permissions: {contents: write, actions: read}
