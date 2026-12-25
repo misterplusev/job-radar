@@ -8,6 +8,7 @@
   "greenhouse": [
     "waymo",
     "gatikaiinc",
+    "corvusrobotics",
     "nuro",
     "flyzipline",
     "motional",
@@ -53,7 +54,6 @@
   "ashby": [
     "shield",
     "wayve",
-    "corvus-robotics",
     "1x",
     "physicalintelligence",
     "standardbots",

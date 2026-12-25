@@ -21,6 +21,7 @@ BOARD_NAMES = {
     "airbnb": "Airbnb",
     "robinhood": "Robinhood",
     "gatikaiinc": "Gatik",
+    "corvusrobotics": "Corvus Robotics",
     "corvus-robotics": "Corvus Robotics",
     "waymo": "Waymo",
     "nuro": "Nuro",
