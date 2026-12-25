@@ -341,12 +341,21 @@ export class JobsScheduler {
   async observeProviders(now) {
     const url=this.env?.SUPABASE_URL?.replace(/\/+$/,'');
     if (url!=='https://alxgteasytezekyunyjk.supabase.co' || !this.env.SUPABASE_ANON_KEY) return null;
+    const unavailable=(reason, http=null)=>({...sportsbookStatus([],now),reason,http});
     try {
-      const r=await fetch(url+'/rest/v1/job_scrape_runs?select=provider,status,job_count,started_at,finished_at,run_id:metadata->>run_id&order=id.desc&limit=48',
-        {headers:{apikey:this.env.SUPABASE_ANON_KEY},redirect:'error',signal:AbortSignal.timeout(4500)});
-      if(r.ok)return sportsbookStatus(await r.json(),now);
-    } catch { /* preserve lack of proof as unconfirmed */ }
-    return sportsbookStatus([],now);
+      const endpoint=new URL('/rest/v1/job_scrape_runs',url);
+      endpoint.searchParams.set('select','provider,status,job_count,started_at,finished_at,metadata->>run_id');
+      endpoint.searchParams.set('order','id.desc');
+      endpoint.searchParams.set('limit','48');
+      const r=await fetch(endpoint.href,{headers:{apikey:this.env.SUPABASE_ANON_KEY,Accept:'application/json'},
+        redirect:'error',signal:AbortSignal.timeout(6000)});
+      if(!r.ok)return unavailable('projection_http',r.status);
+      const rows=await r.json();
+      if(!Array.isArray(rows))return unavailable('projection_shape');
+      if(!rows.length)return unavailable('no_rows');
+      if(!rows[0]?.run_id)return unavailable('missing_run_id');
+      return sportsbookStatus(rows,now);
+    } catch (e) { return unavailable(e?.name==='TimeoutError'?'read_timeout':'read_error'); }
   }
 
   async tick(origin, now) {
