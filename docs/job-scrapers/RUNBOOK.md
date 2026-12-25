@@ -344,3 +344,6 @@ Check [scheduler](https://abet-jobs-scheduler.abetscrape.workers.dev/health) for
 The audit reports the latest last_seen_at stored on an active job separately from the provider timestamp and scheduler workflow success. Sportsbook and team windows must each have one run ID and distinct providers. For every feed, verify the exact run ID and attempt in evidence-check.yml. Inspect coverage and infrastructure failures independently. A public release contains only complete Workday boards. Check refusal timestamps and job_host_cooldowns before any recovery. A disabled purge stays disabled pending confirmation of historical closures.
 
 Only an authenticated owner can persist a mark. Export local team marks in the original browser and review exact matches on the private dashboard. Do not assume a missing mark means the user has never applied.
+
+### Workday scheduling boundary (Dec 25)
+Teams requests 13 club sites. Robotics requests three. The sportsbook slot reads its three Workday sites via the employer adapters, with any valid supplemental cache still usable. Do not prefetch them from the teams slot 37 minutes earlier. Shared retry deadlines survive all runs. Inspect the 19-site audit separately from live provider outcomes. A plan with no eligible sources skips the browser job. An empty manual source argument selects the full catalog.

@@ -39,10 +39,26 @@ class Decisions(unittest.TestCase):
     def test_single_hawks_file_cannot_block_other_employers(self):
         data = inventory([HAWKS])
         teams = evaluate(CAT, data, "sports_teams", "60", NOW)
-        self.assertEqual(len(teams), 16)
+        self.assertEqual(len(teams), 13)
         self.assertEqual([k for k,v in teams.items() if v == "fresh"], [HAWKS["id"]])
         robotics = evaluate(CAT, data, "robotics", "150", NOW)
         self.assertEqual(list(robotics.values()), ["missing"]*3)
+
+    def test_club_preflight_never_spends_a_sportsbook_host_request(self):
+        wanted = {r["id"] for r in CAT if r["module"] == "sports_teams"}
+        for bundle in (None, inventory(CAT)):
+            self.assertEqual(set(evaluate(CAT, bundle, "sports_teams", "0", NOW)), wanted)
+        sportsbook = set(evaluate(CAT, None, "sportsbook", "60", NOW))
+        self.assertEqual(len(sportsbook), 3)
+        self.assertFalse(wanted & sportsbook)
+        with tempfile.TemporaryDirectory() as d:
+            output = Path(d)/"out"
+            with patch.dict(os.environ, WORKDAY_SCOPE="sports_teams", MAX_MINUTES="60",
+                            GITHUB_OUTPUT=str(output), GITHUB_STEP_SUMMARY=str(Path(d)/"report")), \
+                    patch("runtime.workday.freshness.read_bundle",return_value=None), \
+                    patch("jobradar.workday_cooldown.retry_at",return_value="held"):
+                main()
+            self.assertEqual(output.read_text().splitlines(), ["stale=false","sources="])
 
     def test_complementary_releases_newest_valid_observation_wins(self):
         late = inventory(CAT, 30)

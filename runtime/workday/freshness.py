@@ -9,8 +9,9 @@ import requests
 from runtime.workday.employer_bridge import board_key, checked_at
 from runtime.workday.preload_workday import load_catalog, read_bundle, valid_listing
 
-# Sportsbook uses the teams slot for its upstream collection 37 minutes earlier.
-SCOPES = {"sports_teams": {"sports_teams", "sportsbook"}, "robotics": {"robotics"}}
+# Do not let a club preflight consume a sportsbook host's first scheduled read.
+# The audit covers all modules. Sportsbook collects via its employer adapters.
+SCOPES = {module: {module} for module in ("sports_teams", "sportsbook", "robotics")}
 
 
 def evaluate(catalog, bundle, scope, minutes, now):
@@ -72,7 +73,7 @@ def audit():
     now = datetime.now(timezone.utc)
     boards = (bundle or {}).get("boards", {})
     rows = []
-    for scope, minutes in (("sports_teams", "60"), ("robotics", "150")):
+    for scope, minutes in (("sports_teams", "60"), ("sportsbook", "60"), ("robotics", "150")):
         plan = evaluate(catalog, bundle, scope, minutes, now)
         for row in catalog:
             if row["id"] in plan:
