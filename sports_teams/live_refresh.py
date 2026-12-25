@@ -478,13 +478,19 @@ def apply_results(con, results, pipeline, retired_sources=None, registered_sourc
         keys = sorted(set(registered_sources) | waiting)
         con.execute('update team_job_observations set is_active=0 where is_active=1 and source_id not in ('
                     + ','.join('?' * len(keys)) + ')', keys)
-    # A cross-listed job closes only when all its known sources report it absent.
+    # A cross-listed job closes only after all owners retire it. Do not sweep
+    # unrelated inactive observations just because another employer succeeded.
     if not succeeded:
         con.commit()
         return new, updated, 0
-    cur = con.execute('''update team_jobs set is_active=0,closed_at=? where is_active=1
-                         and exists (select 1 from team_job_observations o where o.url=team_jobs.url)
-                         and not exists (select 1 from team_job_observations o where o.url=team_jobs.url and o.is_active=1)''', (pipeline.now(),))
+    owners = set(succeeded) | {k for k, v in (retired_sources or {}).items() if v in succeeded}
+    authority = '1' if registered_sources and set(registered_sources) <= succeeded.keys() else (
+        'o.source_id in (' + ','.join('?' for _ in owners) + ')')
+    args = () if authority == '1' else tuple(sorted(owners))
+    cur = con.execute(f'''update team_jobs set is_active=0,closed_at=? where is_active=1
+                         and exists (select 1 from team_job_observations o where o.url=team_jobs.url and {authority})
+                         and not exists (select 1 from team_job_observations o where o.url=team_jobs.url and o.is_active=1)''',
+                      (pipeline.now(), *args))
     closed = cur.rowcount
     con.commit()
     return new, updated, closed
