@@ -20,7 +20,7 @@ def reconcile(storage, max_age_days, *, apply=False, as_of=None):
     protected = {"delivered_at": "is.null"}
     if storage.has_message_id_column():
         protected["discord_message_id"] = "is.null"
-    ledger = storage.rows("team_job_notifications", select="id,url,status", filters={
+    ledger = storage.rows("team_job_notifications", select="id,url,status,pending_since", filters={
         **protected, "status":"in.(pending,expired,closed)"})
     report = {"as_of":now.isoformat(), "window_days":max_age_days, "apply":apply,
               "eligible":0, "awaiting_job":0, "unknown_date":0, "transitions":{}, "changed_ids":{}}
@@ -31,7 +31,12 @@ def reconcile(storage, max_age_days, *, apply=False, as_of=None):
     for row in ledger:
         job = jobs.get(row["url"])
         if job is None or job.get("is_active") is None:
-            report["awaiting_job"] += 1
+            since=posting_time({"posted_at":row.get("pending_since")})
+            if row["status"]=="pending" and since and now-since >= timedelta(hours=24):
+                changes[("pending","expired")].append(row["id"])
+                report["orphan_expired"]=report.get("orphan_expired",0)+1
+            elif row["status"]=="pending":
+                report["awaiting_job"] += 1
             continue
         stamp = posting_time(job)
         if not job["is_active"]:

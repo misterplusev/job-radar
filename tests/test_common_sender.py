@@ -82,6 +82,14 @@ class SportsbookDelivery(unittest.TestCase):
         self.assertEqual(ns['notify_new_jobs']([]), 0)
         self.assertEqual(len(db.sends), 1)
 
+    def test_orphan_waits_for_two_cycles(self):
+        ns, db = load('sportsbook')
+        queued(db, 1, saved=False)
+        db.queue[0]['created_at']='2020-01-01T00:00:00Z'
+        self.assertEqual(ns['notify_new_jobs']([]), 0)
+        self.assertEqual(db.queue[0]['state'], 'expired')
+        self.assertFalse(ns['orphan_expired'](None))
+
     def test_five_jobs_per_message(self):
         ns, db = load('sportsbook')
         for i in range(1, 8):

@@ -241,6 +241,7 @@ def cmd_deliver(args) -> int:
     """
     from jobradar import publish
     try:
+        publish.recover_expired_leases()
         delivered = publish.notify_new_jobs([])
     except Exception as e:  # noqa: BLE001
         print(f"[FATAL] {safe_error(e)}")
