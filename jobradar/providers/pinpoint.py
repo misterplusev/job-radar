@@ -22,9 +22,9 @@ class PinpointProvider(Provider):
         for tag in soup.select('a[href]'):
             url = tag['href']
             parts = urlsplit(url)
-            if parts.netloc != 'impulsespace.pinpointhq.com' or not parts.path.startswith('/postings/'):
+            if parts.netloc != 'impulsespace.pinpointhq.com' or '/postings/' not in parts.path:
                 continue
-            if parts.scheme != 'https' or not re.fullmatch('/postings/[a-f0-9-]{36}/?',parts.path,re.I):
+            if parts.scheme != 'https' or not re.fullmatch(r'/(?:en/)?postings/[a-f0-9-]{36}/?', parts.path, re.I):
                 raise ValueError('Unknown employer posting identity')
             pieces = list(tag.stripped_strings)
             key = parts.path.rstrip('/').split('/')[-1]
@@ -32,7 +32,7 @@ class PinpointProvider(Provider):
                 raise ValueError('Malformed or duplicate employer posting')
             listings[key] = (url, clean_ws(pieces[0]), clean_ws(' '.join(pieces[1:])))
         if len(listings) != int(count[1]):
-            raise ValueError('Impulse Space listing count mismatch')
+            raise ValueError(f'Impulse Space expected {count[1]} links, parsed {len(listings)}')
         details = {}
         try:
             data = http_get('https://impulsespace.pinpointhq.com/postings.json', retries=0).json()

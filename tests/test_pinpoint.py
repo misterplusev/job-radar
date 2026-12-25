@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import Mock, patch
 from jobradar.providers.pinpoint import PinpointProvider
 
-URL = 'https://impulsespace.pinpointhq.com/postings/9fc85d8f-ac39-4d27-80b4-ee848b15966e'
+URL = 'https://impulsespace.pinpointhq.com/en/postings/9fc85d8f-ac39-4d27-80b4-ee848b15966e'
 HTML = f'<h2>1 Open positions</h2><a href="{URL}"><span>Program Manager</span><span>Redondo Beach</span></a>'
 
 

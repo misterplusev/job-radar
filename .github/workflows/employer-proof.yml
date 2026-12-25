@@ -2,7 +2,7 @@ name: Employer evidence (read-only)
 on:
   push:
     branches: [codex/employer-verification]
-    paths: [.github/workflows/employer-proof.yml]
+    paths: [jobradar/providers/pinpoint.py]
   workflow_dispatch:
 permissions:
   contents: read
@@ -35,7 +35,41 @@ jobs:
           path: employer-*.json
           if-no-files-found: error
 
+  impulse:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - run: |
+          python - <<'PY'
+          from jobradar import employer as e
+          from jobradar.providers.pinpoint import PinpointProvider
+          import json
+          key = "pinpoint:impulsespace"
+          page, board = e.routes("robotics")[key][0]
+          snapshot = {key: [(page,board,*e.request_page(page))]}
+          jobs = PinpointProvider("impulsespace").fetch("check")
+          proof = e.verify(key,snapshot,jobs,True)
+          proof['collection']='success'
+          proof['destinations']=sorted({e.host(j.url) for j in jobs})
+          print(proof)
+          print("first title / location", jobs[0].title[:90], jobs[0].location)
+          assert proof['closure_authority'] and proof['pages'][0]['evidence']=='exact_ids'
+          open('employer-impulse.json','w').write(json.dumps({key:proof},indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: employer-proof-impulse
+          path: employer-impulse.json
   sportsbook:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     container:
