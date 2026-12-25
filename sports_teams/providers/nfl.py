@@ -28,17 +28,27 @@ def scrape(session=None, with_descriptions: bool = False, timeout: int = 45) -> 
     resp = client.get(LIST_URL, params={"content": "true"}, headers=UA, timeout=timeout)
     resp.raise_for_status()
     jobs: list[Job] = []
-    for item in resp.json().get("jobs", []):
+    body=resp.json()
+    items=body.get('jobs')
+    expected=(body.get('meta') or {}).get('total')
+    if not isinstance(items,list) or type(expected) is not int or expected!=len(items):
+        raise ValueError('Unconfirmed NFL inventory')
+    seen=set()
+    for item in items:
+        url=(item.get('absolute_url') or '').strip()
+        if not (item.get('title') or '').strip() or not url.startswith('https://') or url in seen:
+            raise ValueError('Invalid or duplicate NFL listing')
+        seen.add(url)
         loc = item.get("location") or {}
         jobs.append(Job(
             league="NFL",
             team="NFL League Office",
             title=(item.get("title") or "").strip(),
-            url=item.get("absolute_url") or "",
+            url=url,
             location=(loc.get("name") or None) if isinstance(loc, dict) else None,
             description_raw=item.get("content") or "",
             description_clean=_text(item.get("content") or ""),
-            posted_at=(item.get("updated_at") or item.get("first_published") or None),
+            posted_at=item.get("first_published") or None,
             platform="greenhouse",
         ))
     return jobs

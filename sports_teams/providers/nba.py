@@ -54,17 +54,23 @@ def scrape(session: Optional[requests.Session] = None, timeout: int = 45) -> lis
         block = (resp.json() or {}).get('refineSearch') or {}
         if 'totalHits' not in block or not isinstance((block.get('data') or {}).get('jobs'), list):
             raise ValueError('Unrecognized NBA jobs response')
-        if total is None:
-            total = int(block.get('totalHits') or 0)
+        raw=block['totalHits']
+        if type(raw) not in (str,int) or not str(raw).isascii() or not str(raw).isdigit():
+            raise ValueError('Invalid NBA total')
+        if total is not None and int(raw)!=total:
+            raise ValueError('NBA total changed')
+        total=int(raw)
         batch = ((block.get('data') or {}).get('jobs')) or []
+        if len(batch)>PAGE_SIZE or len(jobs)+len(batch)>total:
+            raise ValueError('NBA exceeded advertised count')
         if not batch:
             if total and start < total: raise ValueError('Incomplete NBA pagination')
             break
         for item in batch:
             url = (item.get('applyUrl') or '').strip()
             title = (item.get('title') or '').strip()
-            if not title or not url or url in seen:
-                continue
+            if not title or not url.startswith('https://') or url in seen:
+                raise ValueError('Invalid or duplicate NBA listing')
             seen.add(url)
             jobs.append(Job(
                 league='NBA',
@@ -76,7 +82,7 @@ def scrape(session: Optional[requests.Session] = None, timeout: int = 45) -> lis
                 posted_at=item.get('postedDate') or item.get('dateCreated'),
                 platform='workday',
             ))
-        start += PAGE_SIZE
+        start += len(batch)
         if total and start >= total:
             break
         if len(batch) < PAGE_SIZE:
@@ -84,4 +90,5 @@ def scrape(session: Optional[requests.Session] = None, timeout: int = 45) -> lis
             break
     else:
         raise ValueError('NBA pagination limit reached')
+    if total != len(jobs):raise ValueError("NBA inventory mismatch")
     return jobs

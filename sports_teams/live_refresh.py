@@ -234,6 +234,7 @@ def fetch_source(source):
                 jobs = teamwork.scrape_org(teamwork.TeamWorkOrg(source['league'], source['team'], source['path'], source.get('org_id','')), session=client)
             elif kind == 'nba':
                 jobs = nba.scrape(session=client)
+                confirmed_empty = len(jobs)==0  # only possible with an explicit stable total of zero
             elif kind == 'ultipro':
                 jobs = ultipro.scrape(source['league'], source['team'], source['company_id'], source['board_guid'], host=source['host'], session=client)
             elif kind == 'adp':
@@ -310,7 +311,7 @@ def fetch_source(source):
         rows = []
         for job in jobs:
             row = dict(job) if isinstance(job, dict) else asdict(job)
-            if not row.get('title') or not row.get('url'):
+            if not str(row.get('title') or '').strip() or not str(row.get('url') or '').strip():
                 raise ValueError('source returned a job without title or URL')
             team=row.get('team') or source['team']
             league=row.get('league') or source['league']

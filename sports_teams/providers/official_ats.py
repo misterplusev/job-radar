@@ -170,7 +170,9 @@ def icims(source,client):
         if not table:
             if 'There are currently no job openings' in soup.get_text(' ',strip=True) and not jobs:return []
             raise ValueError('Missing iCIMS jobs table')
-        for card in table.select('.iCIMS_JobCardItem'):
+        cards=table.select('.iCIMS_JobCardItem')
+        if not cards:raise ValueError('Unconfirmed iCIMS result table')
+        for card in cards:
             a=card.select_one('.title a[href]');title=card.select_one('h3');loc=card.select_one('.header.left')
             if not a or not title:raise ValueError('Incomplete iCIMS job card')
             u=urljoin(r.url,a['href']).split('?')[0]

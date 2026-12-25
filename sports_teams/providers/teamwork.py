@@ -99,8 +99,8 @@ def scrape_org(org: TeamWorkOrg, session=None, timeout: int = 45) -> list[Job]:
     for m in cards:
         href, title_html, tail = m.group(1), m.group(2), m.group(3)
         title = _clean(title_html)
-        if not title or href in seen:
-            continue
+        if not title or not href.strip() or href in seen:
+            raise ValueError('Invalid or duplicate TeamWork listing')
         seen.add(href)
         loc = LOCATION_RE.search(tail)
         cat = CATEGORY_RE.search(tail)
