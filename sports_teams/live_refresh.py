@@ -24,6 +24,7 @@ from pathlib import Path
 sys.path.append(str(Path(__file__).resolve().parents[1]))
 from jobradar.workday_http import WorkdayHTTP, is_workday_read, retry_after_seconds
 
+from providers.base import ConfirmedEmpty
 from providers import nba, nfl, teamwork, teamwork_vertical, adp, ultipro, official_ats
 
 MAX_WORKERS = 3
@@ -324,6 +325,8 @@ def fetch_source(source):
                        registered_teams=source.get('registered_teams') or [])
             row['description'] = row.get('description') or row.get('description_clean') or ''
             rows.append(row)
+        if not rows and isinstance(jobs, ConfirmedEmpty):
+            confirmed_empty = True
         if not rows and not confirmed_empty:
             return {'source': source, 'rows': [], 'status': 'empty_unverified',
                     'observed_at': observed_at, 'duration_ms': int((time.monotonic() - start) * 1000),

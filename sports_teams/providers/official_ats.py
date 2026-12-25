@@ -7,6 +7,7 @@ the source, so a broken or loading page can never close existing jobs.
 import json,re
 from urllib.parse import urlsplit,urljoin,parse_qs,urlencode
 from bs4 import BeautifulSoup
+from providers.base import ConfirmedEmpty, listing_count
 
 def dayforce(source,client):
     url=source['url'];r=client.get(url);r.raise_for_status()
@@ -26,7 +27,7 @@ def dayforce(source,client):
         r.raise_for_status();data=r.json()
         if not isinstance(data.get('jobPostings'),list) or 'maxCount' not in data:
             raise ValueError('Unrecognized Dayforce listing response')
-        count=int(data['maxCount'])
+        count=listing_count(data['maxCount'])
         if total is not None and total!=count:raise ValueError('Dayforce total changed during pagination')
         total=count;batch=data['jobPostings']
         for j in batch:
@@ -36,7 +37,7 @@ def dayforce(source,client):
             jobs.append(dict(title=j.get('jobTitle'),url=base+f'/{culture}/{tenant}/{board}/jobs/{ident}',
                 location='; '.join(x.get('formattedAddress','') for x in (j.get('postingLocations') or [])),
                 description=j.get('jobDescription'),posted_at=j.get('postingStartTimestampUTC')))
-        if len(jobs)==total:return jobs
+        if len(jobs)==total:return jobs or ConfirmedEmpty()
         if not batch or len(jobs)>total:raise ValueError('Incomplete Dayforce pagination')
     raise ValueError('Dayforce pagination cap reached')
 
@@ -119,9 +120,11 @@ def tnse(source,client):
         out[u]=dict(title=a.get_text(' ',strip=True),url=u,location='Winnipeg, Manitoba')
     # The page says "There are no opportunities available at this time" when nothing is open (seen 2026-11-19,
     # after its last job closed). That is an empty board, not a failure; anything else without links is.
-    if not out and not re.search(r'no opportunities available',soup.get_text(' ',strip=True),re.I):
+    if not out and not re.search(r'\bthere are no opportunities available at this time\b',soup.get_text(' ',strip=True),re.I):
         raise ValueError('True North job links missing; review official page')
-    return list(out.values())
+    if not out and (soup.find('a',href=re.compile('ShowJob|/jobs/|/careers/job',re.I)) or soup.select_one('iframe[src*="career"]')):
+        raise ValueError('Contradictory True North empty message')
+    return list(out.values()) or ConfirmedEmpty()
 
 def clearcompany(source,client):
     r=client.get(source['url']);r.raise_for_status();soup=BeautifulSoup(r.text,'html.parser')
@@ -151,14 +154,14 @@ def applicantpro(source,client):
     p=urlsplit(r.url);base=f'https://{p.netloc}'
     r=client.get(base+'/core/jobs/'+match[1],params={'getParams':json.dumps({'isInternal':0})});r.raise_for_status();data=r.json()
     d=data.get('data',{})
-    if data.get('success') is not True or not isinstance(d.get('jobs'),list) or int(d.get('jobCount',-1))!=len(d['jobs']):
+    if data.get('success') is not True or not isinstance(d.get('jobs'),list) or listing_count(d.get('jobCount'))!=len(d['jobs']):
         raise ValueError('Incomplete ApplicantPro job list')
     jobs=[];seen=set()
     for j in d['jobs']:
         u=j.get('jobUrl')
         if not u or u in seen:raise ValueError('Missing/repeated ApplicantPro job URL')
         seen.add(u);jobs.append(dict(title=j.get('title'),url=u,location=j.get('jobLocation'),posted_at=j.get('startDateRef')))
-    return jobs
+    return jobs or ConfirmedEmpty()
 
 def icims(source,client):
     url=source['url'];jobs=[];seen=set();pages=set()
@@ -168,7 +171,7 @@ def icims(source,client):
         pages.add(r.url)
         table=soup.select_one('.iCIMS_JobsTable')
         if not table:
-            if 'There are currently no job openings' in soup.get_text(' ',strip=True) and not jobs:return []
+            if 'There are currently no job openings' in soup.get_text(' ',strip=True) and not jobs and not soup.select_one('.iCIMS_JobCardItem, a[href*=\"/job/\"]'):return ConfirmedEmpty()
             raise ValueError('Missing iCIMS jobs table')
         cards=table.select('.iCIMS_JobCardItem')
         if not cards:raise ValueError('Unconfirmed iCIMS result table')
@@ -302,7 +305,7 @@ def paycom(source,client):
         r=client.post(base+'api/ats/job-posting-previews/search',json={'skip':len(jobs),'take':100,'filtersForQuery':filters},headers=headers)
         r.raise_for_status();d=r.json()
         if not isinstance(d.get('jobPostingPreviews'),list) or 'jobPostingPreviewsCount' not in d:raise ValueError('Unrecognized Paycom listings')
-        count=int(d['jobPostingPreviewsCount'])
+        count=listing_count(d['jobPostingPreviewsCount'])
         if total is not None and count!=total:raise ValueError('Paycom total changed')
         total=count
         for j in d['jobPostingPreviews']:
@@ -310,7 +313,7 @@ def paycom(source,client):
             if not ident or ident in seen:raise ValueError('Missing/repeated Paycom job')
             seen.add(ident);jobs.append(dict(title=j.get('jobTitle'),url='https://www.paycomonline.net/v4/ats/web.php/portal/'+source['board']+'/jobs/'+str(ident),
                 location=j.get('locations'),description=j.get('description'),posted_at=j.get('postedOn')))
-        if len(jobs)==total:return jobs
+        if len(jobs)==total:return jobs or ConfirmedEmpty()
         if not d['jobPostingPreviews'] or len(jobs)>total:raise ValueError('Incomplete Paycom pagination')
     raise ValueError('Paycom pagination cap')
 

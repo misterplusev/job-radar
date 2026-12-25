@@ -16,7 +16,7 @@ from typing import Optional
 
 import requests
 
-from providers.base import Job
+from providers.base import Job, ConfirmedEmpty, listing_count
 
 UA = {'User-Agent': 'ABET-TeamsJobs/1.0 (+https://abet-dashboard.vercel.app)',
       'Accept': 'application/json', 'Content-Type': 'application/json'}
@@ -39,9 +39,13 @@ def scrape(league: str, team: str, company_id: str, board_guid: str,
         if not isinstance(data.get('opportunities'),list) or 'totalCount' not in data:
             raise ValueError('Unrecognized UKG jobs response')
         opps = data.get('opportunities') or []
-        if total is None:
-            total = int(data.get('totalCount') or 0)
+        count = listing_count(data['totalCount'])
+        if total is not None and count != total:
+            raise ValueError('UKG total changed during pagination')
+        total = count
         for o in opps:
+            if not str(o.get('Id') or '').strip() or not str(o.get('Title') or '').strip():
+                raise ValueError('Missing UKG posting identity or title')
             locs = o.get('Locations') or []
             loc = ', '.join({l.get('LocalizedName', '') for l in locs if isinstance(l, dict) and l.get('LocalizedName')})
             out.append(Job(
@@ -63,4 +67,4 @@ def scrape(league: str, team: str, company_id: str, board_guid: str,
     # Only a complete reading may close the jobs it does not list.
     if len(out) != total or len({job.url for job in out}) != len(out):
         raise ValueError(f'Incomplete UKG listing: {len(out)} rows read, {total} advertised')
-    return out
+    return ConfirmedEmpty() if total == 0 and not out else out

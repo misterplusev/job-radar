@@ -15,7 +15,7 @@ from typing import Optional
 
 import requests
 
-from providers.base import Job
+from providers.base import Job, ConfirmedEmpty, listing_count
 
 BASE = ('https://workforcenow.adp.com/mascsr/default/careercenter/public/events/staffing/v1/'
         'job-requisitions')
@@ -54,7 +54,7 @@ def scrape(league: str, team: str, cid: str, session: Optional[requests.Session]
             raise ValueError('Unrecognized ADP jobs response')
         reqs = data.get('jobRequisitions') or []
         meta = data.get('meta') or {}
-        count=int(meta['totalNumber'])
+        count=listing_count(meta['totalNumber'])
         if total is not None and count!=total:raise ValueError('ADP total changed during pagination')
         total=count
         for r in reqs:
@@ -83,4 +83,4 @@ def scrape(league: str, team: str, cid: str, session: Optional[requests.Session]
             if len(out)!=total:raise ValueError('Incomplete ADP result count')
             break
     else:raise ValueError('ADP pagination limit reached')
-    return out
+    return ConfirmedEmpty() if total == 0 and not out else out

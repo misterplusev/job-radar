@@ -29,3 +29,17 @@ class Job:
     posted_at: Optional[str] = None
     platform: str = ""
     is_active: bool = True
+
+
+class ConfirmedEmpty(list):
+    """Positive empty evidence, distinct from a parser returning an empty list."""
+    def __init__(self):
+        super().__init__()
+
+
+def listing_count(value):
+    if type(value) is int and value >= 0:
+        return value
+    if isinstance(value, str) and value.isascii() and value.isdecimal():
+        return int(value)
+    raise ValueError("Invalid employer listing count")
