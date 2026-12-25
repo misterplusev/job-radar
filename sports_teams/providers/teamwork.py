@@ -25,7 +25,7 @@ from typing import Iterable
 
 import requests
 
-from providers.base import Job
+from providers.base import Job, ConfirmedEmpty
 
 BASE = "https://www.teamworkonline.com"
 UA = {"User-Agent": "ABET-TeamsJobs/1.0 (+https://abet-dashboard.vercel.app)",
@@ -87,7 +87,8 @@ def pages(url, client, timeout, expected_org_id=''):
 
 def scrape_org(org: TeamWorkOrg, session=None, timeout: int = 45) -> list[Job]:
     client = session or requests.Session()
-    page = '\n'.join(pages(org_url(org), client, timeout, org.org_id))
+    responses = list(pages(org_url(org), client, timeout, org.org_id))
+    page = '\n'.join(responses)
     jobs: list[Job] = []
     seen = set()
     # The page is checked with a parser but read with a pattern. If the employer changes the markup the
@@ -96,6 +97,16 @@ def scrape_org(org: TeamWorkOrg, session=None, timeout: int = 45) -> list[Job]:
     on_page = len(BeautifulSoup(page, 'html.parser').select('.organization-portal__job-title'))
     if len(cards) != on_page:
         raise ValueError(f'TeamWork listing not fully read: {on_page} job titles on the page, {len(cards)} read')
+    if not cards and len(responses) == 1 and not org.org_id:
+        # A generic search selector or a filtered search isn't evidence of a closed board.
+        soup = BeautifulSoup(page, 'html.parser')
+        heads = [' '.join(h.stripped_strings).casefold() for h in soup.select('h1')]
+        name = org.team.strip().casefold()
+        if (name and heads in ([name], [name+' hockey club'])
+                and 'No job results for your search.' in soup.get_text(' ',strip=True)
+                and not soup.select('a[rel="next"], [itemtype*="JobPosting"], [class*="job-card"], option[selected]:not([value=""])')
+                and not soup.select('a[href*="/jobs/"], a[href*="/employment_opportunities/"]')):
+            return ConfirmedEmpty()
     for m in cards:
         href, title_html, tail = m.group(1), m.group(2), m.group(3)
         title = _clean(title_html)

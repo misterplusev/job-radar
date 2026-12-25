@@ -19,8 +19,11 @@ with sync_playwright() as driver:
             rows.append(row)
             table=tables[m['id']]
             reads=[]
+            health=[]
             def observe(r):
                 u=urlsplit(r.url)
+                if u.path=='/jobs-health':
+                    health.append((u.hostname,r.status))
                 if u.path=='/rest/v1/'+table and r.request.method=='GET':
                     query=parse_qs(u.query)
                     if 'order' in query and 'last_seen_at' in query.get('select',[''])[0]:
@@ -40,6 +43,12 @@ with sync_playwright() as driver:
                     row['unconfirmed_visible']=True
                     board.select_option('active')
                     page.wait_for_function('''() => [...document.querySelectorAll('.job-badge')].some(b=>b.textContent==='Active')''',timeout=35000)
+                if m['id']=='sports_teams' and kind=='board':
+                    row['export_control']=page.locator('#export-marks').count()==1
+                    assert row['export_control']
+                if m['id']=='sportsbook' and kind=='dashboard_url':
+                    row['scheduler_status_loaded']=('abet-jobs-scheduler.abetscrape.workers.dev',200) in health
+                    assert row['scheduler_status_loaded']
                 row['passed']=True
             except Exception as exc:
                 row.update(error=type(exc).__name__,controls=page.locator('select').count(),read_count=len(reads),cards=page.locator('.job-card').count())

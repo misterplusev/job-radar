@@ -43,3 +43,21 @@ class TestVerifiedEmpty(unittest.TestCase):
             self.assertTrue(receipt['confirmed_empty'])
             page.text += '<a href="/jobs/new">New role</a>'
             self.assertNotEqual(live.fetch_source(source)['status'], 'success')
+
+    def test_teamwork_requires_owned_unfiltered_empty(self):
+        from providers import teamwork as tw
+        org=tw.TeamWorkOrg('NHL','Anaheim Ducks','sample','')
+        page='<h1>Anaheim Ducks Hockey Club</h1><p>No job results for your search.</p>'
+        with patch.object(tw,'pages',return_value=[page]):
+            self.assertIsInstance(tw.scrape_org(org),ConfirmedEmpty)
+        for pages in [[page.replace('Anaheim','Other')],[page,page],['<h1>Anaheim Ducks</h1>'],
+                      [page+'<a href="/jobs/1">Role</a>'],[page+'<option selected value="Scouting">Scouting</option>']]:
+            with patch.object(tw,'pages',return_value=pages):
+                self.assertNotIsInstance(tw.scrape_org(org),ConfirmedEmpty)
+
+    def test_explicit_current_empty(self):
+        page=Mock()
+        page.text='There are currently no opportunities available at this time.'
+        client=Mock()
+        client.get.return_value=page
+        self.assertIsInstance(official_ats.tnse({'url':'https://www.tnse.com/join-our-team/'},client),ConfirmedEmpty)

@@ -120,7 +120,7 @@ def tnse(source,client):
         out[u]=dict(title=a.get_text(' ',strip=True),url=u,location='Winnipeg, Manitoba')
     # The page says "There are no opportunities available at this time" when nothing is open (seen 2026-11-19,
     # after its last job closed). That is an empty board, not a failure; anything else without links is.
-    if not out and not re.search(r'\bthere are no opportunities available at this time\b',soup.get_text(' ',strip=True),re.I):
+    if not out and not re.search(r'\bthere are (?:currently )?no opportunities available at this time\b',soup.get_text(' ',strip=True),re.I):
         raise ValueError('True North job links missing; review official page')
     if not out and (soup.find('a',href=re.compile('ShowJob|/jobs/|/careers/job',re.I)) or soup.select_one('iframe[src*="career"]')):
         raise ValueError('Contradictory True North empty message')
