@@ -17,12 +17,15 @@ jobs:
        (github.event.workflow_run.head_repository.full_name == github.repository &&
         github.event.workflow_run.event == 'workflow_dispatch'))
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 14
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
+      - name: Observe the next tick only for successful tagged recoveries
+        if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success'
+        run: python docs/job-scrapers/recovery_tick.py
       - name: Inspect dispatch, delivery and published health without collection
         env:
           GH_TOKEN: ${{ github.token }}
@@ -60,5 +63,6 @@ jobs:
             jobs-queue-health.json
             workday-freshness.json
             gate-*.json
+            recovery-tick.json
           if-no-files-found: error
           retention-days: 7
