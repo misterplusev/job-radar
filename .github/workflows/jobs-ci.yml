@@ -1,30 +1,35 @@
-name: Read-only employer timestamp check
+name: Public employer posting dates
 on:
   push:
     branches: [codex/employer-freshness-date-proof]
-permissions: {}
+permissions: {contents: read}
 jobs:
-  check:
+  dates:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 15
     steps:
-      - name: Verify public date field coverage and compare three employer detail pages
-        shell: python
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - name: Read only exact employer posting links and dates
         run: |
-          import json, re, urllib.request as u, time, html
-          class Direct(u.HTTPRedirectHandler):
-              def redirect_request(self,*args):return None
-          origin='https://impulsespace.pinpointhq.com'
-          client=u.build_opener(Direct)
-          def read(url):
-              with client.open(url,timeout=25) as res:
-                  return res.read(16000000).decode()
-          rows=json.loads(read(origin+'/postings.json'))['data']
-          keys=sorted({k for r in rows for k in r if re.fullmatch(r'[a-zA-Z_]{1,65}',k) and re.search('date|time|publish|advert|_at|start|posted|created',k,re.I)})
-          print('DATE_PROOF',len(rows),{k:sum(bool(r.get(k)) for r in rows) for k in keys})
-          for row in (rows[0],rows[len(rows)//2],rows[-1]):
-              url=row['url']
-              assert re.fullmatch(origin+r'/(?:en/)?postings/[a-fA-F0-9-]{36}/?',url)
-              time.sleep(2)
-              raw=html.unescape(read(url))
-              print('DATE_SAMPLE',{k:str(row.get(k))[:32] for k in keys if re.fullmatch(r'[0-9+:T.Z -]{8,42}',str(row.get(k)))},re.findall(r'"datePosted"\s*:\s*"([0-9+:T.Z -]{8,42})"',raw)[:1])
+          python - <<'PY'
+          from jobradar.providers.pinpoint import PinpointProvider
+          from jobradar.providers.impulse_dates import enrich,POST
+          from pathlib import Path
+          import json
+          rows = PinpointProvider('impulsespace').fetch('metadata')
+          urls = [r.url for r in rows if not r.posted_at]
+          assert 0 < len(urls) <= 230 and all(POST.fullmatch(u) for u in urls)
+          dates = enrich(urls, 230, 690)
+          print('public JobPosting.datePosted coverage', len(dates), len(urls))
+          assert dates
+          Path('dates.json').write_text(json.dumps(dict(total=len(urls),dates=dates)))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-impulse-dates
+          path: dates.json
