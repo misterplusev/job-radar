@@ -60,6 +60,26 @@ class Decisions(unittest.TestCase):
                 main()
             self.assertEqual(output.read_text().splitlines(), ["stale=false","sources="])
 
+    def test_expired_refusal_skips_optional_reads_and_active_hold_wins(self):
+        from tools.record_evidence import preflight_hosts
+        t = NOW.timestamp()
+        def entry(host, after, why="access_refused"):
+            return dict(host=host, reason=why, retry_not_before=datetime.fromtimestamp(t+after,timezone.utc).isoformat())
+        a,b,c = [r["host"] for r in ROBOT]
+        plan = preflight_hosts([entry(a, 30), entry(b,-30),entry(c,-86401)], t)
+        self.assertEqual(plan, dict(held=[a], native=[b]))
+        self.assertEqual(preflight_hosts([entry(a,-60,"access_challenge")], t)["native"], [])
+        with tempfile.TemporaryDirectory() as d:
+            for minutes, allowed in [("150",[c]),("0",[b,c])]:
+                output=Path(d)/minutes
+                with patch.dict(os.environ, WORKDAY_SCOPE="robotics", MAX_MINUTES=minutes,
+                                WORKDAY_PREFLIGHT_HOSTS=json.dumps(plan), GITHUB_OUTPUT=str(output),
+                                GITHUB_STEP_SUMMARY=str(Path(d)/"summary")), \
+                        patch("runtime.workday.freshness.read_bundle",return_value=None):
+                    main()
+                self.assertEqual(output.read_text().splitlines(),["stale=true","sources="+",".join(
+                    r["id"] for r in ROBOT if r["host"] in allowed)])
+
     def test_complementary_releases_newest_valid_observation_wins(self):
         late = inventory(CAT, 30)
         key = board_key(ROBOT[0])

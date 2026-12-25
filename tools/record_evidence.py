@@ -34,12 +34,36 @@ def persist(root):
     for host,e in active(root).items():
         rest('rpc/defer_job_host',dict(p_host=host,p_until=datetime.fromtimestamp(e['until'],timezone.utc).isoformat(),p_reason=e['reason']))
 
+def preflight_hosts(items, now):
+    # Do not start an optional supplemental collection while an existing
+    # employer hold applies. After expiry, give the normal reader one slot
+    # without the redundant preflight that previously consumed its request.
+    held, native = set(), set()
+    for row in items:
+        host = row['host']
+        if not re.fullmatch(r'[a-z0-9.-]+', host):
+            raise ValueError('Invalid employer hostname')
+        end = read_timestamp(row['retry_not_before']).timestamp()
+        if end > now:
+            held.add(host)
+        elif row.get('reason') == 'access_refused' and now-end < 24*3600:
+            native.add(host)
+    return dict(held=sorted(held), native=sorted(native-held))
+
+
 def main():
     if os.environ.get('GITHUB_ACTIONS')!='true' or os.environ.get('GITHUB_REF')!='refs/heads/master':raise SystemExit('master hosted runner only')
     work=Path(os.environ['GITHUB_WORKSPACE'])
     root=work/'.job-retry';root.mkdir(exist_ok=True)
     os.environ['JOBRADAR_RETRY_DIR']=str(root)
     mode,feed=sys.argv[1:3]
+    if mode=='preflight':
+        items=rest('job_host_cooldowns',params={'select':'host,reason,retry_not_before'})
+        plan=preflight_hosts(items,time.time())
+        with open(os.environ['GITHUB_ENV'],'a') as f:
+            print('WORKDAY_PREFLIGHT_HOSTS='+json.dumps(plan,separators=(',',':')),file=f)
+        print('Active cooldowns:',len(plan['held']),'Optional reads suppressed on recently refused hosts:',len(plan['native']))
+        return
     if mode in ('prepare','deadlines','refusals'):
         items=rest('job_host_cooldowns',params={'select':'host,reason,retry_not_before','retry_not_before':'gt.'+datetime.now(timezone.utc).isoformat()})
         prior=[dict(host=e['host'],reason=e['reason'],until=read_timestamp(e['retry_not_before']).timestamp()) for e in items]

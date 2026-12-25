@@ -33,7 +33,7 @@ permissions:
   contents: read
 
 jobs:
-  # Use each board's verified observation. Teams also covers the upcoming sportsbook slot.
+  # Restrict optional reads to this module and preserve public employer retry limits.
   listing_age:
     runs-on: ubuntu-latest
     timeout-minutes: 4
@@ -46,6 +46,12 @@ jobs:
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
       - run: pip install requests==2.32.5
+      - name: Check optional reads against current and recently elapsed employer deadlines
+        if: github.ref == 'refs/heads/master'
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: python tools/record_evidence.py preflight robotics
       - id: age
         env:
           GH_TOKEN: ${{ github.token }}

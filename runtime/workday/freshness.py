@@ -50,11 +50,15 @@ def main():
         bundle = None
     decisions = evaluate(catalog, bundle, scope, minutes, datetime.now(timezone.utc))
     from jobradar.workday_cooldown import retry_at
+    hosts=json.loads(os.environ.get("WORKDAY_PREFLIGHT_HOSTS","{}"))
     for board in catalog:
         key=board["id"]
-        if key in decisions and decisions[key] != "fresh" and retry_at(board["host"]):
-            decisions[key]="deferred_by_employer"
-    refresh = [k for k, v in decisions.items() if v not in ("fresh","deferred_by_employer")]
+        if key in decisions and decisions[key] != "fresh":
+            if retry_at(board["host"]) or board["host"] in hosts.get("held", []):
+                decisions[key]="deferred_by_employer"
+            elif int(minutes)>0 and board["host"] in hosts.get("native", []):
+                decisions[key]="regular_reader_only"
+    refresh = [k for k, v in decisions.items() if v not in ("fresh","deferred_by_employer","regular_reader_only")]
     report = [f"### Workday {scope} - {len(refresh)}/{len(decisions)} due at {minutes} min", ""]
     for source, state in decisions.items():
         report.append(f"- {source} - {state}")
