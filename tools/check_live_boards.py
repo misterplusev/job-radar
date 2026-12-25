@@ -20,6 +20,15 @@ with sync_playwright() as driver:
             table=tables[m['id']]
             reads=[]
             health=[]
+            failures=[]
+            def endpoint(u):
+                return {'abet-jobs-scheduler.abetscrape.workers.dev':'scheduler',
+                        'abet-jobs-watchdog.abetco.workers.dev':'legacy'}.get(u.hostname,'other')
+            def fail(req):
+                u=urlsplit(req.url)
+                if u.path in ('/jobs-health','/rest/v1/'+table):
+                    failures.append([endpoint(u) if u.path=='/jobs-health' else 'jobs',str(req.failure or '').split(':')[-1][:35]])
+            page.on('requestfailed',fail)
             def observe(r):
                 u=urlsplit(r.url)
                 if u.path=='/jobs-health':
@@ -53,6 +62,8 @@ with sync_playwright() as driver:
             except Exception as exc:
                 row.update(error=type(exc).__name__,controls=page.locator('select').count(),read_count=len(reads),cards=page.locator('.job-card').count())
             finally:
+                row.update(health_requests=[[endpoint(urlsplit('https://'+host)),status] for host,status in health],
+                           read_status=[c for c,_ in reads],network_failed=failures[:6])
                 print(json.dumps(row),flush=True)
                 page.close()
                 Path('live-boards.json').write_text(json.dumps(rows,indent=2))
