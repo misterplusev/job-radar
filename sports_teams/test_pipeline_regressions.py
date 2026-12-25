@@ -27,7 +27,7 @@ class PipelineTests(unittest.TestCase):
                     platform='greenhouse', scraped_at='2026-11-09T20:00:00+00:00', **kw)
 
     def result(self, rows, status='success'):
-        return dict(source=dict(key='gh:nflcareers', kind='greenhouse'), rows=rows,
+        return dict(employer={'closure_authority':True}, source=dict(key='gh:nflcareers', kind='greenhouse'), rows=rows,
                     status=status, observed_at='2026-11-09T20:00:00+00:00', duration_ms=10,
                     error='test failure' if status == 'error' else None)
 

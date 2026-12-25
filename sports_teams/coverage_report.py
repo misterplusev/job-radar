@@ -12,7 +12,11 @@ def build(results):
             r=checks.get(key,{})
             count=len(r['rows']) if 'rows' in r else r.get('job_count')
             urls.update(j['url'] for j in r.get('rows',[]) if r.get('status')=='success')
-            routes.append({'source_key':key,'status':r.get('status','not_checked'),
+            status = r.get('status','not_checked')
+            proof = r.get('employer')
+            if status == 'success' and proof is not None and not proof.get('closure_authority'):
+                status = 'inventory_unconfirmed'
+            routes.append({'source_key':key,'status':status,'employer':proof,
                            'job_count':count,'checked_at':r.get('observed_at'),'error':r.get('error')})
         good=sum(r['status']=='success' for r in routes)
         status='verified' if routes and good==len(routes) and team.get('career_link_verified') else 'partial' if good else 'unverified'
@@ -33,7 +37,7 @@ def write(report,directory):
         boards=list(dict.fromkeys(x['board_url'] for x in t['routes'] if x.get('source_key')))
         links='<br>'.join('<a href="'+e(u,quote=True)+'">'+e(u)+'</a>' for u in boards)
         checks='<br>'.join(e(x['source_key'])+': '+e(x['status'])+' ('+str(x.get('job_count'))+' jobs)'+(' — '+e(x['error']) if x.get('error') else '') for x in t['live_checks'])
-        proof='Official career link confirmed' if t.get('career_link_verified') else 'Official career link NOT YET PROVEN'
+        proof='Prior career link documented' if t.get('career_link_verified') else 'Official career link NOT YET PROVEN'
         if t.get('retired_routes'):
             checks+='<br><strong>Retired routes retained in JSON evidence:</strong> '+e('; '.join(r['board_url']+' — '+r['reason'] for r in t['retired_routes']))
         rows.append('<tr><td>'+e(t['league'])+'</td><td><a href="'+e(t['official_entry_url'],quote=True)+'">'+e(t['team'])+'</a></td><td>'+e(t['verification_status'])+'<br>'+proof+'</td><td>'+links+'</td><td>'+checks+'</td></tr>')

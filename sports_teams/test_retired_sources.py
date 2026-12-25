@@ -11,7 +11,7 @@ def row(n):
 
 
 def result(key, rows, at):
-    return dict(source={'kind': 'greenhouse', 'key': key}, rows=rows, status='success', observed_at=at, duration_ms=1, error=None)
+    return dict(employer={'closure_authority':True}, source={'kind': 'greenhouse', 'key': key}, rows=rows, status='success', observed_at=at, duration_ms=1, error=None)
 
 
 class RetiredSources(unittest.TestCase):

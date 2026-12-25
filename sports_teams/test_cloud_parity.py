@@ -70,7 +70,7 @@ class ParityTests(unittest.TestCase):
         con=sqlite3.connect(':memory:');con.executescript(pipeline_local.SCHEMA);self.addCleanup(con.close)
         row=dict(league='NFL',team='Team',title='Manager',url='https://job-boards.greenhouse.io/test/jobs/1')
         pipeline_local.ingest(con,[row],False)
-        result=dict(source={'kind':'greenhouse','key':'gh:test'},rows=[],status='success',observed_at='2026-11-09T00:00:00Z',duration_ms=1,error=None,confirmed_empty=True)
+        result=dict(employer={'closure_authority':True},source={'kind':'greenhouse','key':'gh:test'},rows=[],status='success',observed_at='2026-11-09T00:00:00Z',duration_ms=1,error=None,confirmed_empty=True)
         live_refresh.apply_results(con,[result],pipeline_local)
         self.assertEqual(con.execute('select is_active from team_jobs').fetchone()[0],0)
 

@@ -333,16 +333,35 @@ def fetch_source(source):
 
 
 def collect(pt):
+    from jobradar import employer
     sources = build_sources(pt)
+    observations = employer.observe("teams")
+    checks = {}
     discovery=[{'mode':'organization_careers_registry','sources':len(sources),'status':'success'}]
     print(f'[SOURCES] {len(sources)} registered organization career boards',flush=True)
     with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
         results=[]
         futures=[pool.submit(fetch_source,s) for s in sources.values()]
         for future in as_completed(futures):
-            result=future.result();results.append(result)
+            result=future.result()
+            key=result["source"]["key"]
+            check = employer.verify(key, observations, result["rows"], result["status"] == "success",
+                                    empty=result.get("confirmed_empty") is True,
+                                    native=result["source"]["kind"] == "official_links")
+            result["employer"] = checks[key] = check
+            if check["changed"]:
+                result.update(status="error", rows=[], error="Official career route changed or missing")
+            results.append(result)
             print(f'[SOURCE] {result["source"]["key"]}: {result["status"]} {len(result["rows"])} jobs',flush=True)
+    summary = employer.summary(checks)
+    discovery.append(dict(mode="current_employer_pages", status="degraded" if summary["held"] else "success",
+                          **summary))
     return results, discovery
+
+
+def may_close(result):
+    return (result["status"] == "success" and
+            result.get("employer", {}).get("closure_authority") is True)
 
 
 UKG_JOB = re.compile(r'^https://([^/]+)/([^/]+)/JobBoard/([0-9a-fA-F-]{36})/OpportunityDetail\?opportunityId=([0-9a-fA-F-]{36})$')
@@ -362,7 +381,7 @@ def one_row_per_ukg_job(con, results):
         m = UKG_JOB.match(url or '')
         return m and ((m.group(1).lower(), m.group(2).upper(), m.group(4).lower()),
                       f'ukg:{m.group(1)}/{m.group(2)}/JobBoard/{m.group(3)}')
-    succeeded = {r['source']['key'] for r in results if r['status'] == 'success'}
+    succeeded = {r['source']['key'] for r in results if may_close(r)}
     stored, listed = {}, {}
     if con.execute("select 1 from sqlite_master where type='table' and name='team_jobs'").fetchone():
         for (url,) in con.execute("select url from team_jobs where is_active=1 and url like '%/JobBoard/%opportunityId=%'"):
@@ -416,10 +435,12 @@ def apply_results(con, results, pipeline, retired_sources=None, registered_sourc
             con.execute('insert or ignore into team_job_observations(source_id,url,is_active,observed_at) values(?,?,?,?)', (key,row[3],row[4],row[5]))
     # Historical inferred rows have no observation timestamp. A real source
     # receipt supersedes them; retain the records as inactive for cloud upsert.
-    con.execute('''update team_job_observations set is_active=0 where observed_at is null
+    if results and all(may_close(r) for r in results):
+        con.execute('''update team_job_observations set is_active=0 where observed_at is null
                    and exists(select 1 from team_job_observations actual
                               where actual.url=team_job_observations.url and actual.observed_at is not null)''')
     new = updated = closed = 0
+    succeeded = {}
     for result in results:
         source, status = result['source'], result['status']
         if status == 'success':
@@ -432,16 +453,17 @@ def apply_results(con, results, pipeline, retired_sources=None, registered_sourc
             n, u = pipeline.ingest(con, result['rows'], record_runs=False)
             new += n; updated += u
             urls = {r['url'] for r in result['rows']}
-            for old,new_path in SOURCE_ALIASES.items():
-                if source['key']=='tw:'+new_path:
-                    con.execute('delete from team_job_observations where source_id=?',('tw:'+old,))
-            con.execute('update team_job_observations set is_active=0,observed_at=? where source_id=?', (result['observed_at'], source['key']))
+            if may_close(result):
+                succeeded[source["key"]] = result["observed_at"]
+                for old,new_path in SOURCE_ALIASES.items():
+                    if source['key']=='tw:'+new_path:
+                        con.execute('delete from team_job_observations where source_id=?',('tw:'+old,))
+                con.execute('update team_job_observations set is_active=0,observed_at=? where source_id=?', (result['observed_at'], source['key']))
             for url in urls:
                 con.execute('update team_jobs set source_id=? where url=?', (source['key'], url))
                 con.execute('insert into team_job_observations(source_id,url,is_active,observed_at) values(?,?,1,?) on conflict(source_id,url) do update set is_active=1,observed_at=excluded.observed_at', (source['key'],url,result['observed_at']))
         con.execute('insert into team_job_scrape_runs(source,platform,status,job_count,duration_ms,error_summary,created_at) values(?,?,?,?,?,?,?)',
                     (source['key'], source['kind'], status, len(result['rows']), result['duration_ms'], result['error'], result['observed_at']))
-    succeeded={r['source']['key']:r['observed_at'] for r in results if r['status']=='success'}
     for retired,replacement in (retired_sources or {}).items():
         if replacement in succeeded:
             con.execute('update team_job_observations set is_active=0,observed_at=? where source_id=?',
@@ -450,13 +472,16 @@ def apply_results(con, results, pipeline, retired_sources=None, registered_sourc
     # job open forever. On 2026-11-10 the registry moved to the teams' own career sites; 73 older sources
     # stopped running and by 2026-11-18 had left 629 of 2,080 jobs marked active with nothing checking them.
     # A job that a registered source still lists stays open through that source's observation.
-    if registered_sources:
+    if registered_sources and set(registered_sources) <= succeeded.keys():
         # A retired source whose replacement has not reported yet keeps its sightings (the rule just above).
         waiting = {old for old, new in (retired_sources or {}).items() if new not in succeeded}
         keys = sorted(set(registered_sources) | waiting)
         con.execute('update team_job_observations set is_active=0 where is_active=1 and source_id not in ('
                     + ','.join('?' * len(keys)) + ')', keys)
     # A cross-listed job closes only when all its known sources report it absent.
+    if not succeeded:
+        con.commit()
+        return new, updated, 0
     cur = con.execute('''update team_jobs set is_active=0,closed_at=? where is_active=1
                          and exists (select 1 from team_job_observations o where o.url=team_jobs.url)
                          and not exists (select 1 from team_job_observations o where o.url=team_jobs.url and o.is_active=1)''', (pipeline.now(),))

@@ -22,7 +22,7 @@ def row(board, n, account=ACCOUNT):
 
 
 def result(board, rows, at, status='success', account=ACCOUNT, confirmed_empty=False):
-    return dict(source={'kind': 'ukg', 'key': f'ukg:{account}/JobBoard/{board}'}, rows=rows if status == 'success' else [],
+    return dict(employer={'closure_authority':True}, source={'kind': 'ukg', 'key': f'ukg:{account}/JobBoard/{board}'}, rows=rows if status == 'success' else [],
                 status=status, observed_at=at, duration_ms=1, error=None if status == 'success' else 'timeout',
                 confirmed_empty=confirmed_empty)
 

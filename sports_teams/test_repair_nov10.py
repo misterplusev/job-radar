@@ -31,7 +31,7 @@ class SourceRepairTests(unittest.TestCase):
         return con,pipe
 
     def result(self,key,status='success',confirmed_empty=False):
-        return {'source':{'key':key,'kind':'test'},'status':status,'rows':[],
+        return {'employer':{'closure_authority':True},'source':{'key':key,'kind':'test'},'status':status,'rows':[],
                 'duration_ms':1,'error':None,'observed_at':'2026-11-11T08:00:00Z',
                 'confirmed_empty':confirmed_empty}
 

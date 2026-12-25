@@ -11,6 +11,9 @@ from dataclasses import replace
 from typing import Dict, List
 
 import requests
+
+sys.path.append(str(Path(__file__).resolve().parents[2]))
+from jobradar import employer
 from requests import HTTPError, RequestException
 
 from provider_runner import ProviderReceipt, ProviderRun, judge_blocked, run_providers
@@ -619,7 +622,7 @@ def prepare_new(rows, prior, delivered):
     return result
 
 
-def publish_to_supabase(jobs: List[Job], *, confirmed_empty_companies=()):
+def publish_to_supabase(jobs: List[Job], *, confirmed_empty_companies=(), verified_companies=()):
     sb_url, sb_key = sb_required_env()
     grouped: Dict[str, List[Job]] = {company: [] for company in confirmed_empty_companies}
     for job in jobs:
@@ -664,7 +667,8 @@ def publish_to_supabase(jobs: List[Job], *, confirmed_empty_companies=()):
         # is_active value is treated as active, as before.
         active_urls = {row.get("url") for row in existing_rows
                        if row.get("url") and row.get("is_active", True)}
-        removed_urls = set() if any(job.employer_index for job in company_jobs) else active_urls - seen_urls
+        can_close = company in verified_companies and not any(job.employer_index for job in company_jobs)
+        removed_urls = active_urls - seen_urls if can_close else set()
         if removed_urls:
             deactivate_company_jobs(sb_url, sb_key, company, removed_urls)
         print(f"[PUBLISH] upserted {len(deduped)} jobs (deactivated {len(removed_urls)}) for {company}")
@@ -882,7 +886,25 @@ def run_scrape_pipeline(
         for provider in selected:
             if hasattr(provider, "detail_web_base"):
                 provider.saved_details = index
+    observations = employer.observe("sportsbook")
     provider_run = scrape_all(selected, timeout_seconds, include_receipts=True)
+    checks = {}
+    for receipt in provider_run.receipts:
+        company = receipt.provider
+        rows = [job for job in provider_run.jobs if job.company == company]
+        complete = receipt.status == "success" or (receipt.status == "empty" and receipt.confirmed_empty)
+        checks[company] = employer.verify(
+            company, observations, rows, complete and receipt.job_count == len(rows),
+            empty=receipt.confirmed_empty, native=company in {"FanDuel","DraftKings","Dabble","Bally's Corporation"},
+            listing_only=receipt.employer_index)
+    coverage = employer.summary(checks)
+    verified = {name for name, check in checks.items() if check["closure_authority"]}
+    quarantine = set(coverage["route_review"])
+    if quarantine:
+        provider_run = ProviderRun(
+            [j for j in provider_run.jobs if j.company not in quarantine],
+            [replace(r,status="error",error="Employer destination changed",confirmed_empty=False)
+             if r.provider in quarantine else r for r in provider_run.receipts])
 
     database_ok = False
     discord_ok = None
@@ -891,10 +913,11 @@ def run_scrape_pipeline(
     confirmed_empty = [r.provider for r in provider_run.receipts if r.status == "empty" and r.confirmed_empty]
     if provider_run.jobs or confirmed_empty:
         try:
-            if confirmed_empty and publish_fn is None:
-                publication = publish_to_supabase(provider_run.jobs, confirmed_empty_companies=confirmed_empty)
+            if publish_fn is None:
+                publication = publish_to_supabase(provider_run.jobs, confirmed_empty_companies=confirmed_empty,
+                                                  verified_companies=verified)
             else:
-                publication = (publish_fn or publish_to_supabase)(provider_run.jobs)
+                publication = publish_fn(provider_run.jobs)
             jobs_published = int(publication["jobs_published"])
             new_jobs = list(publication.get("new_jobs", []))
             database_ok = True
@@ -967,6 +990,11 @@ def run_scrape_pipeline(
         discord_notify_ok=discord_ok,
         receipt_write_errors=receipt_errors,
     )
+    manifest["employer_verification"] = coverage
+    for row in manifest["provider_receipts"]:
+        row["employer"] = checks[row["provider"]]
+    if coverage["held"] and manifest["overall_status"] == "healthy":
+        manifest["overall_status"] = "degraded"
     written_to = write_manifest_atomic(manifest, manifest_path)
     print(f"[MANIFEST] {written_to}")
     return manifest

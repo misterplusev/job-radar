@@ -47,6 +47,8 @@ class GreenhouseProvider(Provider):
         if total is not None and (type(total) is not int or total != len(data["jobs"])):
             raise ValueError(f"greenhouse reported {total} postings but listed {len(data['jobs'])}; "
                              "observation is incomplete")
+        if not data["jobs"] and (type(total) is not int or total != 0):
+            raise ValueError("Greenhouse empty without explicit zero")
         company = board_company(self.slug, data.get("name"))
         jobs: List[Job] = []
         seen_urls, seen_ids = set(), set()
