@@ -116,7 +116,7 @@
       "local_checkout_note": "Verify the master revision before use. The former Space checkout is historical.",
       "dashboard_url": "https://abet-dashboard.vercel.app/?section=jobs&tab=jobs-browser",
       "observed_crons": [],
-      "freshness_watchdog_url": "https://abet-jobs-watchdog.abetco.workers.dev/jobs-health",
+      "freshness_watchdog_url": "https://abet-jobs-scheduler.abetscrape.workers.dev/jobs-health",
       "notifications_table": "sportsbook_job_notifications",
       "delivery_workflow": "sportsbook-deliver.yml",
       "scheduler": {
@@ -137,7 +137,8 @@
       "manifest_artifact": "sportsbook-scrape-manifest-<run_id>",
       "application_feed": "sportsbook",
       "expected_sources": 24,
-      "delivery_run_name_prefix": "sportsbook-deliver"
+      "delivery_run_name_prefix": "sportsbook-deliver",
+      "legacy_watchdog_url": "https://abet-jobs-watchdog.abetco.workers.dev/jobs-health"
     },
     {
       "id": "sports_teams",

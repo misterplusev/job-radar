@@ -97,6 +97,25 @@ const short = error => String(error?.message || error).slice(0, 200);
 export const WRITE_ALERT_EVERY_MS = 6 * 3600000;
 export const writeAlertDue = now => Math.floor(now / 300000) % (WRITE_ALERT_EVERY_MS / 300000) === 3;
 
+// This is a read of one coherent provider run. It never dispatches or sends.
+export function sportsbookStatus(rows, now) {
+  const expected=24, maxAge=14*3600, run=rows?.[0]?.run_id;
+  const cycle=run && Array.isArray(rows) ? rows.filter(r=>r.run_id===run) : [];
+  const valid=cycle.length===expected && new Set(cycle.map(r=>String(r.provider||'').trim().toLowerCase())).size===expected
+    && cycle.every(r=>typeof r.provider==='string' && r.provider.trim() && Date.parse(r.started_at)<=Date.parse(r.finished_at) && Date.parse(r.finished_at)<=now);
+  const last=valid ? Math.max(...cycle.map(r=>Date.parse(r.finished_at))) : null;
+  const positive=cycle.filter(r=>r.status==='success' && Number.isSafeInteger(r.job_count) && r.job_count>0);
+  const empty=cycle.filter(r=>r.status==='empty' && r.job_count===0);
+  const failures=cycle.filter(r=>!positive.includes(r) && !empty.includes(r));
+  const age=valid ? Math.floor((now-last)/1000) : null;
+  const healthy=valid && age<=maxAge && !failures.length;
+  return {policy_version:'provider-run-12h-v2',status:healthy?'healthy':valid?'degraded':'unconfirmed', healthy,
+    checked_at:new Date(now).toISOString(),last_run_end:valid?new Date(last).toISOString():null,
+    stale_after_seconds:maxAge,age_seconds:age,providers_expected_count:expected,observed:cycle.length,
+    complete:valid,providers_success_count:positive.length,providers_empty:empty.map(r=>r.provider),
+    providers_error:failures.map(r=>r.provider),jobs_observed:valid?positive.reduce((n,r)=>n+r.job_count,0):null};
+}
+
 export class JobsScheduler {
   constructor(state, env) { this.state = state; this.env = env; }
 
@@ -271,30 +290,63 @@ export class JobsScheduler {
 
   // Called once per alarm tick, after the tick's results are known.
   async alert(state, now) {
-    const health = this.health(state, now);
-    const alert = state.alert || { bad_ticks: 0, notified_at: null };
-    state.alert = alert;
-    if (health.status === 'healthy' || health.status === 'paused') {
-      if (alert.notified_at && health.status === 'healthy') {
-        const recovery = await this.notify(`🟢 **ABET job scrapers recovered.** All four modules and the database are healthy again (problem began ${alert.since}).`);
-        if (!recovery) return;
-        state.last_alert_delivery = { ...recovery, kind: 'recovery', at: new Date(now).toISOString() };
+    const health=this.health(state,now);
+    const blank=()=>({bad_ticks:0,notified_at:null});
+    let incidents=state.incidents;
+    if (!incidents) {
+      incidents={};
+      if (state.alert?.notified_at) {
+        const targets=health.overdue?.length ? [...new Set(health.overdue.map(scope))] : ['system'];
+        for (const id of targets) incidents[id]={...state.alert};
       }
-      state.alert = { bad_ticks: 0, notified_at: null };
-      return;
     }
-    alert.bad_ticks += 1;
-    alert.since = alert.since || new Date(now).toISOString();
-    const due = !alert.notified_at ? alert.bad_ticks >= ALERT_AFTER_TICKS
-      : now - Date.parse(alert.notified_at) >= ALERT_REMINDER_MS;
-    if (!due) return;
-    const lines = health.overdue.slice(0, 8).map(item => `• ${item}`);
-    const sent = await this.notify([`🔴 **ABET job scrapers need attention** (since ${alert.since})`, ...lines,
-      'Status: https://abet-jobs-scheduler.abetscrape.workers.dev/health'].join('\n'));
-    if (sent) {
-      alert.notified_at = new Date(now).toISOString();
-      state.last_alert_delivery = { ...sent, kind: 'incident', at: alert.notified_at };
+    if (health.status==='paused') {state.alert=blank();state.incidents={};return;}
+    function scope(text) {
+      return MODULES.find(m=>text.startsWith(m.id+' ')||text.startsWith(m.id+':'))?.id || 'system';
     }
+    const overdue=health.status==='healthy'?[]:health.overdue || [];
+    const groups=new Map();
+    for(const message of overdue) {
+      const id=scope(message);
+      if(!groups.has(id)) groups.set(id,[]);
+      groups.get(id).push(message);
+    }
+    const nowIso=new Date(now).toISOString(), due=[], restored=[];
+    for(const id of new Set([...Object.keys(incidents),...groups.keys()])) {
+      const item=incidents[id]||blank();
+      if(!groups.has(id)) {
+        if(item.notified_at)restored.push(id); else delete incidents[id];
+        continue;
+      }
+      item.since ||= nowIso;
+      item.bad_ticks++;
+      incidents[id]=item;
+      if(item.notified_at?now-Date.parse(item.notified_at)>=ALERT_REMINDER_MS:item.bad_ticks>=ALERT_AFTER_TICKS)due.push(id);
+    }
+    if(due.length || restored.length) {
+      const title=due.length?'🔴 **ABET job scrapers need attention**':'🟢 **ABET scheduler checks recovered**';
+      const lines=due.flatMap(id=>groups.get(id).map(reason=>'• '+reason));
+      if(restored.length) lines.push('Scheduler checks recovered for '+restored.join(', ')+'. Check source coverage separately.');
+      const sent=await this.notify([title,...lines,'Status: https://abet-jobs-scheduler.abetscrape.workers.dev/health'].join('\n'));
+      if(sent) {
+        for(const id of due)incidents[id].notified_at=nowIso;
+        for(const id of restored)delete incidents[id];
+        state.last_alert_delivery={...sent,kind:due.length?'incident':'recovery',at:nowIso,affected:due,restored};
+      }
+    }
+    state.incidents=incidents;
+    state.alert=Object.values(incidents).sort((a,b)=>b.bad_ticks-a.bad_ticks)[0]||blank();
+  }
+
+  async observeProviders(now) {
+    const url=this.env?.SUPABASE_URL?.replace(/\/+$/,'');
+    if (url!=='https://alxgteasytezekyunyjk.supabase.co' || !this.env.SUPABASE_ANON_KEY) return null;
+    try {
+      const r=await fetch(url+'/rest/v1/job_scrape_runs?select=provider,status,job_count,started_at,finished_at,run_id:metadata->>run_id&order=id.desc&limit=48',
+        {headers:{apikey:this.env.SUPABASE_ANON_KEY},redirect:'error',signal:AbortSignal.timeout(4500)});
+      if(r.ok)return sportsbookStatus(await r.json(),now);
+    } catch { /* preserve lack of proof as unconfirmed */ }
+    return sportsbookStatus([],now);
   }
 
   async tick(origin, now) {
@@ -384,7 +436,13 @@ export class JobsScheduler {
         console.error(JSON.stringify({ module: config.id, slot, error: record.error }));
       }
     }
-    if (origin === 'alarm') await this.alert(state, now);
+    if (origin === 'alarm') {
+      if(database.ok) {
+        const observation=await this.observeProviders(now);
+        if(observation)state.sportsbook_observation=observation;
+      }
+      await this.alert(state, now);
+    }
     await this.state.storage.put('state', state);
     return state;
   }
@@ -595,6 +653,17 @@ function scheduler(env) { return env.SCHEDULER.get(env.SCHEDULER.idFromName('pro
 export default {
   async fetch(request, env) {
     const path = new URL(request.url).pathname;
+    if (path === '/jobs-health' && request.method === 'GET') {
+      const resp=await scheduler(env).fetch('https://scheduler/health');
+      const state=await resp.json();
+      const observation=state.sportsbook_observation;
+      const now=Date.now();
+      const current=observation && !state.paused && state.database?.ok===true &&
+        now-Date.parse(observation.checked_at)>=0 && now-Date.parse(observation.checked_at)<=12*60000;
+      const proof=current?observation:{...sportsbookStatus([],now),checked_at:observation?.checked_at||null};
+      return Response.json({...proof,delivery_status:state.modules?.sportsbook?.delivery_status||null},
+        {headers:{'Cache-Control':'no-store','Access-Control-Allow-Origin':'*'}});
+    }
     if (path === '/health' && request.method === 'GET')
       return scheduler(env).fetch('https://scheduler/health');
     if (request.method !== 'POST' || !['/enable', '/pause', '/tick'].includes(path))

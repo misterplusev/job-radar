@@ -1,0 +1,28 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {JobsScheduler,sportsbookStatus} from './worker.mjs';
+test('a second feed does not wait six hours behind a different incident',async()=>{
+ const scheduler=Object.create(JobsScheduler.prototype),state={},sent=[];
+ let overdue=['robotics: failed'];
+ scheduler.health=()=>({status:'degraded',overdue});
+ scheduler.notify=async text=>{sent.push(text);return {message_id:'fixture'}};
+ for(let i=0;i<6;i++){if(i===3)overdue.push('tech: failed');await scheduler.alert(state,1000000+i*300000)}
+ assert.equal(sent.length,2);
+ assert.match(sent[1],/tech: failed/);
+ assert.doesNotMatch(sent[1],/robotics: failed/);
+ overdue=['robotics: failed'];
+ await scheduler.alert(state,2900000);
+ assert.match(sent[2],/recovered for tech/);
+ assert.ok(state.incidents.robotics);
+ assert.ok(!state.incidents.tech);
+});
+test('one complete and timely sportsbook run is required for health',()=>{
+ const now=Date.now(),stamp=new Date(now).toISOString();
+ const rows=Array.from({length:24},(_,i)=>({provider:'source'+i,run_id:'r',status:i?'success':'empty',job_count:i?1:0,started_at:stamp,finished_at:stamp}));
+ assert.equal(sportsbookStatus(rows,now).jobs_observed,23);
+ assert.equal(sportsbookStatus(rows,now).healthy,true);
+ for(const change of [{provider:'source1'},{run_id:'before'},{finished_at:null},{status:'error'},{status:'success'}]){
+   assert.equal(sportsbookStatus([{...rows[0],...change},...rows.slice(1)],now).healthy,false);
+ }
+ assert.equal(sportsbookStatus(rows,now+15*3600000).healthy,false);
+});
