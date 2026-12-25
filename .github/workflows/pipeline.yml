@@ -98,6 +98,12 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: python tools/record_evidence.py prepare robotics
+      - name: Load previously observed public Impulse Space dates
+        continue-on-error: true
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          JOBS_RENDER_PUBLISHABLE: ${{ secrets.JOBS_RENDER_PUBLISHABLE }}
+        run: python tools/preload_impulse_dates.py
       - name: Scrape, reconcile, and deliver pending notifications
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}

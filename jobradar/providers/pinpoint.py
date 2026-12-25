@@ -4,6 +4,7 @@ from urllib.parse import urlsplit
 from bs4 import BeautifulSoup
 from ..models import Job, clean_ws
 from .base import Provider, http_get
+from .impulse_dates import CACHE, enrich, known, timestamp
 
 
 class PinpointProvider(Provider):
@@ -43,6 +44,19 @@ class PinpointProvider(Provider):
         except (ValueError, AttributeError, TypeError, OSError):
             # Keep the complete corporate list even if only detail hydration failed.
             details = {}
+        dates = known()
+        for key, (url, _, _) in listings.items():
+            item = details.get(key, {})
+            date = timestamp(item.get('published_at')) or timestamp(item.get('publishedAt'))
+            if date:
+                dates.setdefault(url, date)
+        # The public cache is created only by the hosted robotics workflow.
+        # A failed detail feed may signal a refusal. Do not start additional reads.
+        if CACHE.is_file() and details:
+            wanted = [url for key, (url, _, _) in reversed(list(listings.items()))
+                      if url not in dates and key in details]
+            dates.update(enrich(wanted))
+            print('Impulse employer dates', sum(url in dates for url, _, _ in listings.values()), '/', len(listings))
         jobs = []
         for key, (url, title, location) in listings.items():
             item = details.get(key, {})
@@ -51,5 +65,5 @@ class PinpointProvider(Provider):
             jobs.append(Job(company='Impulse Space', title=title, url=url, location=location or None,
                             description=description, description_clean=description, source=self.source,
                             provider_slug=self.slug, run_id=run_id,
-                            posted_at=item.get('published_at') or item.get('publishedAt') or None))
+                            posted_at=dates.get(url)))
         return jobs
