@@ -348,14 +348,16 @@ export class JobsScheduler {
       endpoint.searchParams.set('order','id.desc');
       endpoint.searchParams.set('limit','48');
       const r=await fetch(endpoint.href,{headers:{apikey:this.env.SUPABASE_ANON_KEY,Accept:'application/json'},
-        redirect:'error',signal:AbortSignal.timeout(6000)});
+        redirect:'manual',signal:AbortSignal.timeout(6000)});
+      // Earlier compatibility dates throw for redirect:error. Never forward an API key.
+      if(r.status>=300 && r.status<400)return unavailable('projection_redirect',r.status);
       if(!r.ok)return unavailable('projection_http',r.status);
       const rows=await r.json();
       if(!Array.isArray(rows))return unavailable('projection_shape');
       if(!rows.length)return unavailable('no_rows');
       if(!rows[0]?.run_id)return unavailable('missing_run_id');
       return sportsbookStatus(rows,now);
-    } catch (e) { return unavailable(e?.name==='TimeoutError'?'read_timeout':'read_error'); }
+    } catch (e) { return unavailable(e?.name==='TimeoutError'?'read_timeout':e?.name==='TypeError'?'transport_type':e?.name==='SyntaxError'?'invalid_json':'read_error'); }
   }
 
   async tick(origin, now) {

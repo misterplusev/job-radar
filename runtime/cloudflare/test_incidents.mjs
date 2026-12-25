@@ -32,11 +32,16 @@ test('worker uses encoded run projection and safe diagnostics for failures',asyn
  const worker=Object.create(JobsScheduler.prototype);
  worker.env={SUPABASE_URL:'https://alxgteasytezekyunyjk.supabase.co',SUPABASE_ANON_KEY:'fixture'};
  const rows=Array.from({length:24},(_,i)=>({provider:'p'+i,run_id:'cycle',status:i?'success':'empty',job_count:i?1:0,started_at:stamp,finished_at:stamp}));
- let requested;
- t.mock.method(globalThis,'fetch',async u=>{requested=u;return Response.json(rows)});
+ let requested,redirect;
+ t.mock.method(globalThis,'fetch',async (u,opts)=>{requested=u;redirect=opts.redirect;return Response.json(rows)});
  const full=await worker.observeProviders(n);
  assert.ok(requested.includes('metadata-%3E%3Erun_id'));
  assert.equal(full.healthy,true);
+ assert.equal(redirect,'manual');
+ globalThis.fetch.mock.mockImplementation(async()=>Response.redirect('https://example.invalid/',302));
+ const redirected=await worker.observeProviders(n);
+ assert.equal(redirected.healthy,false);
+ assert.equal(redirected.reason,'projection_redirect');
  globalThis.fetch.mock.mockImplementation(async()=>new Response('private-detail',{status:403}));
  const failed=await worker.observeProviders(n);
  assert.equal(failed.healthy,false);
