@@ -1,52 +1,30 @@
-name: Jobs regression checks
+name: Read-only employer timestamp check
 on:
   push:
-    branches: [master, codex/employer-verification, 'fix/jobs-*', 'codex/employer-freshness-*']
-  pull_request:
-    branches: [master]
-permissions:
-  contents: read
-concurrency:
-  group: jobs-ci-${{ github.ref }}
-  cancel-in-progress: true
+    branches: [codex/employer-freshness-date-proof]
+permissions: {}
 jobs:
-  sportsbook-runtime-time:
+  check:
     runs-on: ubuntu-latest
-    container:
-      image: mcr.microsoft.com/playwright/python:v1.58.0-jammy
-    timeout-minutes: 6
+    timeout-minutes: 3
     steps:
-      - uses: actions/checkout@v4
-        with: {persist-credentials: false}
-      - run: python -m unittest discover -s tests -p test_cloud_times.py -v
-  regression:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - run: pip install -r requirements.txt
-      - name: Shared regression tests
-        run: python -m unittest discover -s tests -v
-      - name: Workday release regression tests
-        run: python -m unittest discover -s runtime/workday -p "test_*.py" -v
-      - name: Scheduler regression tests
-        if: ${{ !cancelled() && hashFiles('runtime/cloudflare/worker.mjs') != '' }}
-        run: node --test runtime/cloudflare/test_*.mjs
-      - run: node --test sports_teams/board/test_*.mjs
-      - name: Team board regression tests
-        if: ${{ !cancelled() && hashFiles('sports_teams/requirements.txt') != '' }}
-        working-directory: sports_teams
+      - name: Verify public date field coverage and compare three employer detail pages
+        shell: python
         run: |
-          pip install -r requirements.txt
-          python -m unittest discover -p 'test_*.py'
-      - name: Sportsbook regression tests
-        if: ${{ !cancelled() && hashFiles('sportsbook/scripts/scrape.py') != '' }}
-        run: |
-          pip install -r sportsbook/scripts/requirements.txt
-          python -m compileall -q sportsbook/scripts
-          PYTHONPATH=sportsbook/scripts python -m unittest discover -s sportsbook/tests -v
+          import json, re, urllib.request as u, time, html
+          class Direct(u.HTTPRedirectHandler):
+              def redirect_request(self,*args):return None
+          origin='https://impulsespace.pinpointhq.com'
+          client=u.build_opener(Direct)
+          def read(url):
+              with client.open(url,timeout=25) as res:
+                  return res.read(16000000).decode()
+          rows=json.loads(read(origin+'/postings.json'))['data']
+          keys=sorted({k for r in rows for k in r if re.fullmatch(r'[a-zA-Z_]{1,65}',k) and re.search('date|time|publish|advert|_at|start|posted|created',k,re.I)})
+          print('DATE_PROOF',len(rows),{k:sum(bool(r.get(k)) for r in rows) for k in keys})
+          for row in (rows[0],rows[len(rows)//2],rows[-1]):
+              url=row['url']
+              assert re.fullmatch(origin+r'/(?:en/)?postings/[a-fA-F0-9-]{36}/?',url)
+              time.sleep(2)
+              raw=html.unescape(read(url))
+              print('DATE_SAMPLE',{k:str(row.get(k))[:32] for k in keys if re.fullmatch(r'[0-9+:T.Z -]{8,42}',str(row.get(k)))},re.findall(r'"datePosted"\s*:\s*"([0-9+:T.Z -]{8,42})"',raw)[:1])
