@@ -397,14 +397,23 @@ export class JobsScheduler {
         const data = await this.github(`repos/${config.repo}/actions/workflows/${config.workflow}/runs?branch=master&per_page=30`);
         const runs = data.workflow_runs;
         const match = runs.find(run => run.display_title === `${config.prefix} ${slot}`);
-        const latestSuccess = runs.find(run => {
-          if (run.conclusion !== 'success' || !run.display_title?.startsWith(config.prefix + ' ')) return false;
-          if ((run.event && run.event !== 'workflow_dispatch') || (run.head_branch && run.head_branch !== 'master')) return false;
+        // Direct successes and verified recoveries share one completion clock.
+        // A new slot must not downgrade the previous recovery to an older direct run.
+        let latest = record.last_success;
+        if (!Number.isFinite(Date.parse(latest)) || Date.parse(latest) > now) latest = null;
+        for (const run of runs) {
+          if (!run.display_title?.startsWith(config.prefix + ' ')) continue;
+          if ((run.event && run.event !== 'workflow_dispatch') || (run.head_branch && run.head_branch !== 'master')) continue;
           const label = run.display_title.slice(config.prefix.length + 1);
           const timestamp = Date.parse(label);
-          return Number.isFinite(timestamp) && timestamp <= now && slotFor(timestamp, config) === label;
-        });
-        record.last_success = latestSuccess?.updated_at || record.last_success || null;
+          if (!Number.isFinite(timestamp) || timestamp > now || slotFor(timestamp, config) !== label) continue;
+          const candidate = run.conclusion === 'success' ? run :
+            (run.status === 'completed' && label !== slot ? latestFollowup(runs, run) : null);
+          if (candidate?.conclusion !== 'success' || (candidate !== run && candidate.status !== 'completed')) continue;
+          const end = Date.parse(candidate.updated_at);
+          if (end >= timestamp && end <= now && (!latest || end > Date.parse(latest))) latest = candidate.updated_at;
+        }
+        record.last_success = latest;
         record.last_checked = state.last_tick;
         record.error = null;
         if (match) {

@@ -246,3 +246,32 @@ test('a later full recovery verifies a failed slot without erasing its first rec
     }
   }
 });
+
+test('next slot retains the verified prior recovery and can reconstruct it after a restart', async () => {
+  const now = Date.parse('2026-12-25T12:10:00Z');
+  const failed = {id: 10, workflow_id: 123, head_branch:'master', event:'workflow_dispatch',
+    display_title:'job-radar 2026-12-25T00:09:00.000Z', status:'completed', conclusion:'failure',
+    updated_at:'2026-12-25T00:15:00Z'};
+  const recovered = {...failed,id:11,display_title:failed.display_title+' recovery',conclusion:'success',
+    run_started_at:'2026-12-25T08:29:00Z',updated_at:'2026-12-25T08:32:59Z'};
+  const older = {...failed,id:9,display_title:'job-radar 2026-12-24T12:09:00.000Z',conclusion:'success',
+    updated_at:'2026-12-24T12:14:19Z'};
+  const current = {...failed,id:12,display_title:'job-radar 2026-12-25T12:09:00.000Z',status:'in_progress',
+    conclusion:null,updated_at:'2026-12-25T12:09:30Z'};
+  for (const [prior, history, expected] of [
+    [{last_success:recovered.updated_at}, [],recovered.updated_at],
+    [{},[recovered,failed],recovered.updated_at],
+    [{},[{...recovered,head_branch:'other'},failed],older.updated_at],
+    [{},[recovered],older.updated_at],
+    [{},[{...recovered,updated_at:'2026-12-28T00:00:00Z'},failed],older.updated_at],
+  ]) {
+    const {instance}=fixture({paused:false,modules:{robotics:prior}});
+    instance.github = async (path,body) => body ? null : {workflow_runs:
+      path.includes('misterplusev/job-radar/actions/workflows/pipeline.yml') ? [current, ...history,older] : []};
+    const state=await instance.tick('manual',now);
+    assert.equal(state.modules.robotics.last_success,expected);
+    assert.equal(state.modules.robotics.status,'in_progress');
+    assert.equal(state.modules.robotics.run_id,current.id);
+    assert.equal(instance.health(state,now).overdue.includes('robotics successful execution'),expected===older.updated_at);
+  }
+});
