@@ -42,7 +42,18 @@ def slot_warnings(scheduler, runs, now):
         if not matches:
             warnings.append('missing_slot ' + label)
         elif matches[0].get('conclusion') != 'success':
-            warnings.append('unhealthy_slot ' + label)
+            failed=matches[0]
+            # Match the scheduler's exact opt-in marker. Never bless the wrong
+            # workflow, another branch, an ordinary manual run or an older success.
+            followups=[r for r in runs if r.get('display_title')==label+' recovery'
+                        and r.get('id') and r.get('id')!=failed.get('id')
+                        and failed.get('workflow_id') and r.get('workflow_id')==failed['workflow_id']
+                        and r.get('event')=='workflow_dispatch' and r.get('head_branch')=='master'
+                        and failed.get('status')=='completed' and failed.get('updated_at')
+                        and (r.get('run_started_at') or r.get('created_at') or '')>failed['updated_at']]
+            latest=max(followups,key=lambda r:r.get('run_started_at') or r['created_at'],default={})
+            if latest.get('status')!='completed' or latest.get('conclusion')!='success':
+                warnings.append('unhealthy_slot ' + label)
     return warnings
 
 

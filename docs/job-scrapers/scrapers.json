@@ -4,8 +4,15 @@
   "workday_preflight": {
     "entrypoint": "runtime/workday/freshness.py",
     "catalog": "runtime/workday/catalog.json",
-    "sports_teams": {"boards": 13, "also_sportsbook": 3, "max_minutes": 60},
-    "robotics": {"boards": 3, "max_minutes": 150},
+    "sports_teams": {
+      "boards": 13,
+      "also_sportsbook": 3,
+      "max_minutes": 60
+    },
+    "robotics": {
+      "boards": 3,
+      "max_minutes": 150
+    },
     "reader_max_minutes": 180,
     "audit_receipt": "workday-freshness.json"
   },
@@ -192,7 +199,12 @@
     "mode": "manual read-only evidence, no production writes",
     "operator_guide": "EMPLOYER_VERIFICATION.md",
     "engine": "jobradar/employer.py",
-    "pages": {"robotics": "config/employer_pages.json", "tech": "config/employer_pages.json", "sportsbook": "sportsbook/employer_pages.json", "sports_teams": "sports_teams/official_careers_registry.json"},
+    "pages": {
+      "robotics": "config/employer_pages.json",
+      "tech": "config/employer_pages.json",
+      "sportsbook": "sportsbook/employer_pages.json",
+      "sports_teams": "sports_teams/official_careers_registry.json"
+    },
     "checkout": "Verify the remote default branch before use. Historical local paths are not deployment identities."
   },
   "verification_scope": "Check the latest two due UTC slots and inspect ingestion, provider, delivery and board receipts separately. See REPAIRS_20261212.md. No production GitHub crons.",
@@ -201,5 +213,13 @@
     "scope": "user_id,feed,job_url",
     "authentication": "app-core signed-in owner only",
     "synchronizes_private_ledger": false
+  },
+  "operations_verification": {
+    "updated_utc": "2026-12-25",
+    "on_completion": "evidence-check.yml",
+    "gates": "jobs-audit.yml",
+    "browser_proof": "board-proof.yml",
+    "job_board_core": "2026-12-25.1",
+    "hold_hours": 24
   }
 }

@@ -1,5 +1,17 @@
 # ABET jobs operations
 
+## December 25, 2026 · Independent evidence and recovery
+
+The only production clock remains Cloudflare. After job-radar-pipeline, sports-teams-jobs and sportsbook-scrape, review jobs-audit.yml. The infrastructure and coverage gates fail independently. The tech repository also checks the exact run attempt. Check hosted employer receipts distinguishes prior proof reads from production readbacks. A green evidence check proves persistence only. Read the source counts and check the original publication and delivery receipts.
+
+The shared Workday workflow reads retry deadlines in a separate job, passes only catalog host deadlines to the browser and persists new refusals after collection. Honor Retry-After. Never infer a vacancy count from a deferred, challenged or partial response. Inspect the direct employer evidence separately. Check closure_authority before treating the absence of a known ID as evidence of closure. Supabase job_employer_evidence and job_host_cooldowns are private.
+
+A recovery title must be the original dispatch title plus a space and the word recovery on the same workflow and master branch. Confirm that the previous attempt ended, the queue has no ambiguous prior sends and no other recovery is in progress. A successful replacement can clear an incident but cannot erase the original receipt. Never start another scheduler or sender.
+
+The current boards request active inventory by ID cursor and load historical rows when requested. The default view requires a recent observation. Missing or older than 24 hours, future timestamps beyond five minutes and retention holds belong outside current results. Use Unconfirmed / held and All listings for review. Current listings can still lack detail text. Use the manual read-only consumer-check.yml and board-proof.yml after deployment. All boards share the same job-board-core source.
+
+Only new publishable frontend bindings and private backend keys should be used. Never enable retired API keys or reinstate public application grants. Keep the permanent purge disabled until deletion eligibility is independently established.
+
 ## 2026-12-25 UTC · Employer pages
 
 Use [the employer verification guide](../../EMPLOYER_VERIFICATION.md) before reading older instructions. All collectors run in GitHub Actions. The former Space is retired. Check the current provider receipt and the independent employer evidence separately. Keep unconfirmed inventories on hold, including Workday challenges. The workflow for hosted read-only proof has no publishing step.

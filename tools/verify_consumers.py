@@ -25,7 +25,13 @@ def read_public(url):
             pages.append(text)
     text='\n'.join(pages)
     found=pub in text
-    return {'public_key_present':found,'documents_read':len(pages),'all_locations_control':('international checked' in text or 'international" checked' in text) if 'github.io' in url else None}
+    core_match=None
+    if 'github.io' in url:
+        import hashlib
+        ref=Path('sports_teams/board/job-board-core.mjs').read_bytes()
+        deployed=get(urllib.parse.urljoin(url,'job-board-core.mjs')+'?v='+str(int(time.time())))
+        core_match=hashlib.sha256(ref).digest()==hashlib.sha256(deployed.encode()).digest()
+    return {'shared_core':core_match,'public_key_present':found,'documents_read':len(pages),'all_locations_control':('international checked' in text or 'international" checked' in text) if 'github.io' in url else None}
 pub=re.search(r'SB_ANON="(sb_publishable_[\w-]+)"',Path('sports_teams/board/live.html').read_text()).group(1)
 sites=['https://misterplusev.github.io/'+p+'/' for p in ['job-radar','jobradar-tech-board','robotics-jobradar-board']]+['https://sportsbook-jobs-dashboard.vercel.app/','https://abet-dashboard.vercel.app/']
 results={}
@@ -34,9 +40,9 @@ for u in sites:
     except Exception as exc:results[u]={'error':type(exc).__name__,'status':getattr(exc,'code',None)}
 root='https://alxgteasytezekyunyjk.supabase.co/rest/v1/'
 for table in ['jobs','team_jobs','tech_jobs','robotics_jobs']:
-    rows=json.loads(get(root+table+'?select=id&is_active=eq.true&limit=1',{'apikey':pub}))
-    results[table]={'active_read':len(rows)==1}
-for table in ['applications','team_applications','tech_applications','robotics_applications','job_application_marks','jobs_with_applied','team_jobs_with_applied','robotics_jobs_with_applied','tech_jobs_with_applied']:
+    rows=json.loads(get(root+table+'?select=id,retention_hold,last_seen_at,is_active&is_active=eq.true&limit=1',{'apikey':pub}))
+    results[table]={'active_read':len(rows)==1 and rows[0].get('is_active') is True and 'last_seen_at' in rows[0] and 'retention_hold' in rows[0]}
+for table in ['applications','team_applications','tech_applications','robotics_applications','job_application_marks','job_host_cooldowns','job_employer_evidence','jobs_with_applied','team_jobs_with_applied','robotics_jobs_with_applied','tech_jobs_with_applied']:
     try:
         get(root+table+'?select=*&limit=0',{'apikey':pub})
         results[table]={'denied':False}

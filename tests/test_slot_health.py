@@ -24,3 +24,17 @@ class Cadence(unittest.TestCase):
         for run in runs:
             run["display_title"]=run["display_title"].replace("scrape","deliver")
         self.assertEqual(check(cfg,runs,when),[])
+
+    def test_exact_recovery_only_and_latest_attempt_wins(self):
+        when=datetime(2026,12,11,4,tzinfo=timezone.utc)
+        label='job-radar 2026-12-11T00:09:00.000Z'
+        failed=dict(id=1,workflow_id=9,status='completed',conclusion='failure',updated_at='2026-12-11T00:14:00Z',display_title=label)
+        earlier=dict(display_title='job-radar 2026-12-10T12:09:00.000Z',conclusion='success')
+        ok=dict(id=2,workflow_id=9,head_branch='master',event='workflow_dispatch',status='completed',conclusion='success',
+                created_at='2026-12-11T01:00:00Z',display_title=label+' recovery')
+        config=dict(hours_utc=[0,12],minute_utc=9)
+        self.assertFalse(check(config,[ok,failed,earlier],when))
+        for bad in (dict(head_branch='patch'),dict(workflow_id=8),dict(status='in_progress'),dict(display_title='manual'),
+                    dict(created_at='2026-12-11T00:13:00Z'),dict(event='push')):
+            self.assertTrue(check(config,[dict(ok,**bad),failed,earlier],when))
+        self.assertTrue(check(config,[ok,dict(ok,id=3,conclusion='failure',created_at='2026-12-11T01:30:00Z'),failed,earlier],when))
