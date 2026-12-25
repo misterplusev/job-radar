@@ -48,3 +48,16 @@ test('worker uses encoded run projection and safe diagnostics for failures',asyn
  assert.equal(failed.http,403);
  assert.ok(!JSON.stringify(failed).includes('private-detail'));
 });
+
+import {currentSportsbookProof} from './worker.mjs';
+test('a failed new slot never inherits the previous healthy provider cycle',()=>{
+ const cycle={healthy:true,status:'healthy',last_run_end:'2026-12-24T23:01:50Z'};
+ const state={status:'success',delivery_status:'success',slot:'2026-12-25T11:00:00.000Z'};
+ const fresh={...cycle,last_run_end:'2026-12-25T11:14:22Z'};
+ assert.equal(currentSportsbookProof(cycle,state).healthy,false);
+ assert.equal(currentSportsbookProof(fresh,{...state,status:'failure'}).healthy,false);
+ assert.equal(currentSportsbookProof(fresh,{...state,delivery_status:'awaiting_run'}).healthy,false);
+ assert.equal(currentSportsbookProof(fresh,undefined).healthy,false);
+ assert.equal(currentSportsbookProof(fresh,state).healthy,true);
+ assert.equal(currentSportsbookProof({...fresh,healthy:false,status:'degraded'},state).healthy,false);
+});

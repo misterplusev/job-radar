@@ -98,6 +98,16 @@ export const WRITE_ALERT_EVERY_MS = 6 * 3600000;
 export const writeAlertDue = now => Math.floor(now / 300000) % (WRITE_ALERT_EVERY_MS / 300000) === 3;
 
 // This is a read of one coherent provider run. It never dispatches or sends.
+export function currentSportsbookProof(proof, record) {
+  // A previous complete cycle remains useful evidence, but cannot clear a failed current slot.
+  const slot = Date.parse(record?.slot);
+  const coversSlot = Number.isFinite(slot) && Date.parse(proof.last_run_end) >= slot;
+  const verified = record?.status === 'success' && coversSlot && record.delivery_status === 'success';
+  return {...proof, healthy:Boolean(proof.healthy && verified),
+    status:verified ? proof.status : 'unconfirmed', covers_slot:coversSlot,
+    slot_status:record?.status || null, delivery_status:record?.delivery_status || null};
+}
+
 export function sportsbookStatus(rows, now) {
   const expected=24, maxAge=14*3600, run=rows?.[0]?.run_id;
   const cycle=run && Array.isArray(rows) ? rows.filter(r=>r.run_id===run) : [];
@@ -672,7 +682,7 @@ export default {
       const current=observation && !state.paused && state.database?.ok===true &&
         now-Date.parse(observation.checked_at)>=0 && now-Date.parse(observation.checked_at)<=12*60000;
       const proof=current?observation:{...sportsbookStatus([],now),checked_at:observation?.checked_at||null};
-      return Response.json({...proof,delivery_status:state.modules?.sportsbook?.delivery_status||null},
+      return Response.json(currentSportsbookProof(proof,state.modules?.sportsbook),
         {headers:{'Cache-Control':'no-store','Access-Control-Allow-Origin':'*'}});
     }
     if (path === '/health' && request.method === 'GET')
