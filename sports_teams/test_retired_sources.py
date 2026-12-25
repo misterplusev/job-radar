@@ -26,6 +26,17 @@ class RetiredSources(unittest.TestCase):
     def active(self):
         return {r[0].rsplit('/', 1)[1] for r in self.con.execute('select url from team_jobs where is_active=1')}
 
+    def test_partial_inventory_keeps_earlier_sightings_and_unregistered_history(self):
+        held=result('gh:current', [row(4)], '2026-11-18T10:00:00+00:00')
+        held["employer"]={"closure_authority":False}
+        live_refresh.apply_results(self.con,[held],pipeline_local,registered_sources={'gh:current'})
+        self.assertEqual(self.active(), {'1','2','3','4'})
+        held["rows"]=[]
+        held["confirmed_empty"]=True
+        held.pop("employer")
+        live_refresh.apply_results(self.con,[held],pipeline_local,registered_sources={'gh:current'})
+        self.assertEqual(self.active(), {'1','2','3','4'})
+
     def test_without_the_registry_nothing_changes(self):
         live_refresh.apply_results(self.con, [result('gh:current', [row(2), row(3)], '2026-11-18T10:00:00+00:00')], pipeline_local)
         self.assertEqual(self.active(), {'1', '2', '3'})
@@ -38,10 +49,11 @@ class RetiredSources(unittest.TestCase):
         self.assertEqual(closed[0], 0)
         self.assertTrue(closed[1])
 
-    def test_registered_source_that_failed_keeps_its_jobs_open(self):
+    def test_failed_run_protects_current_and_unregistered_history(self):
         failed = dict(source={'kind': 'greenhouse', 'key': 'gh:current'}, rows=[], status='error', observed_at='2026-11-18T10:00:00+00:00', duration_ms=1, error='timeout')
         live_refresh.apply_results(self.con, [failed], pipeline_local, registered_sources={'gh:current'})
-        self.assertEqual(self.active(), {'2', '3'})
+        # No authoritative inventory was observed. Even the old board must be retained.
+        self.assertEqual(self.active(), {'1','2','3'})
 
 
 if __name__ == '__main__':
