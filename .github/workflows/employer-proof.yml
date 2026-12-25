@@ -1,16 +1,20 @@
 name: Employer evidence (read-only)
 on:
+  push:
+    branches: [codex/employer-verification]
+    paths: [.github/workflows/employer-proof.yml]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   check:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
-        feed: [robotics, sportsbook, teams]
+        feed: [robotics, teams]
     env:
       BOSTON_EMPLOYER_SEARCH: "1"
     steps:
@@ -21,16 +25,33 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install -r requirements.txt
-      - if: matrix.feed == 'sportsbook'
-        run: pip install -r sportsbook/scripts/requirements.txt
       - if: matrix.feed == 'teams'
         run: pip install -r sports_teams/requirements.txt
-      - if: matrix.feed == 'sportsbook'
-        run: python -m playwright install --with-deps chromium
       - run: python tools/employer_proof.py ${{ matrix.feed }}
       - if: always()
         uses: actions/upload-artifact@v4
         with:
           name: employer-proof-${{ matrix.feed }}
           path: employer-*.json
+          if-no-files-found: error
+
+  sportsbook:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    container:
+      image: mcr.microsoft.com/playwright/python:v1.58.0-jammy
+    env:
+      ABET_BASE_DIR: ${{ github.workspace }}/sportsbook
+      PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: pip install -r sportsbook/scripts/requirements.txt
+      - run: python tools/employer_proof.py sportsbook
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: employer-proof-sportsbook
+          path: employer-sportsbook.json
           if-no-files-found: error
