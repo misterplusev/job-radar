@@ -17,9 +17,15 @@ def fetch_provider(provider, run_id: str, timeout: int = 180):
         opts = {k: v for k, v in vars(provider).items() if k != "slug" and not k.startswith("_")}
         request_file.write_text(json.dumps({"source": provider.source, "slug": provider.slug,
                                            "options": opts, "run_id": run_id}), encoding="utf-8")
-        environment = {k: v for k, v in os.environ.items()
-                       if not k.startswith(("SUPABASE_", "DISCORD_", "ANTHROPIC_"))
-                       and k not in ("GITHUB_TOKEN", "GH_TOKEN")}
+        worker_vars = {
+            "PATH","HOME","LANG","LC_ALL","TMPDIR","TMP","TEMP","SYSTEMROOT","WINDIR",
+            "PYTHONUTF8","PYTHONIOENCODING","REQUESTS_CA_BUNDLE","SSL_CERT_FILE",
+            "ABET_BASE_DIR","ABET_JOBS_RUN_ID","JOBRADAR_MODULE","JOBRADAR_FULL_REFRESH",
+            "GITHUB_RUN_ID","GITHUB_ACTIONS","GITHUB_EVENT_NAME","GITHUB_REF",
+            "WORKDAY_LISTINGS_ENABLED","WORKDAY_LISTINGS_FILE","BOSTON_EMPLOYER_SEARCH",
+            "JOBRADAR_RETRY_DIR",
+        }
+        environment = {k:v for k,v in os.environ.items() if k in worker_vars}
         environment["WORKDAY_SOURCE_SECONDS"] = str(max(0.01, timeout - 5))
         result = subprocess.run([sys.executable, "-m", "jobradar.fetch_worker",
                                  str(request_file), str(output_file)], cwd=root, env=environment,

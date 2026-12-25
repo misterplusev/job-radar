@@ -84,17 +84,10 @@ def board_detail(host, tenant, site):
         age = (datetime.now(timezone.utc) - observed).total_seconds()
         if age < -60 or age > 3 * 3600:
             return None
+        from .workday_identity import validate_board
+        if not validate_board(data):
+            raise ValueError("invalid or incomplete Workday board")
         rows = data["jobs"]
-        if not isinstance(rows, list) or type(data["total"]) != int or not 0 <= len(rows) == data["total"] <= 5000:
-            raise ValueError("count mismatch")
-        paths = set()
-        for row in rows:
-            p = row["externalPath"]
-            if (not isinstance(p, str) or not p.startswith("/job/") or "\\" in p
-                    or urlsplit(p).query or urlsplit(p).fragment or any(v in (".","..") for v in p.split("/"))
-                    or not isinstance(row["title"], str) or not row["title"].strip() or p in paths):
-                raise ValueError("invalid listing identity")
-            paths.add(p)
     except (KeyError, TypeError, ValueError) as exc:
         print(f"[WORKDAY_SNAPSHOT] {host}/{site} unavailable: {type(exc).__name__}", flush=True)
         return None

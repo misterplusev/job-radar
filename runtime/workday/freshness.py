@@ -48,7 +48,12 @@ def main():
         print(f"::warning::Unverified Workday inventory ({type(exc).__name__}). Requesting scoped refresh.")
         bundle = None
     decisions = evaluate(catalog, bundle, scope, minutes, datetime.now(timezone.utc))
-    refresh = [k for k, v in decisions.items() if v != "fresh"]
+    from jobradar.workday_cooldown import retry_at
+    for board in catalog:
+        key=board["id"]
+        if key in decisions and decisions[key] != "fresh" and retry_at(board["host"]):
+            decisions[key]="deferred_by_employer"
+    refresh = [k for k, v in decisions.items() if v not in ("fresh","deferred_by_employer")]
     report = [f"### Workday {scope} - {len(refresh)}/{len(decisions)} due at {minutes} min", ""]
     for source, state in decisions.items():
         report.append(f"- {source} - {state}")

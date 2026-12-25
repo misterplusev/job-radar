@@ -45,10 +45,10 @@ def carry_over(jobs, skipped_rows, skipped, previous_jobs, observed_at):
         if match is not None and match["externalPath"] not in added:
             added[match["externalPath"]]={k:match[k] for k in KEYS if k in match};counts["carried"]+=1
         elif path and path not in known and path not in present:
-            counts["new_unreadable"]+=1   # never stored by any scraper: nothing can be closed
+            counts["new_unreadable"]+=1   # the snapshot cannot prove this path was never stored
         else:
             counts["unidentified"]+=1
-    if counts["unidentified"]:
+    if counts["unidentified"] or counts["new_unreadable"]:
         now=datetime.fromisoformat(observed_at)
         for job in absent:
             if job["externalPath"] in added:continue
@@ -111,6 +111,12 @@ def seal(source, catalog, previous=None):
                    "empty_confirmed":False,"skipped":skipped,**counts}
             for name in totals:totals[name]+=counts[name]
             print(f"[WORKDAY_SEAL] {key}: {skipped} posting(s) skipped by the collector: {counts}",flush=True)
+        # A previous release is not an inventory of every row in the live database.
+        # Do not present a partial board as complete, even after HOLD_DAYS.
+        if skipped and (counts["unidentified"] or counts["new_unreadable"] or counts["carried"] != skipped):
+            missing.append(expected["id"])
+            print(f"[WORKDAY_SEAL] {key}: incomplete identity, withholding this board")
+            continue
         boards[key]=board
     if not boards:
         raise ValueError("No complete Workday boards available")

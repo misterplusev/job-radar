@@ -13,28 +13,7 @@ sys.path.insert(0,str(ROOT))
 from jobradar.workday_snapshot import RELEASE_URL, _unpack
 from runtime.workday.employer_bridge import checked_at, augment
 
-def valid_listing(board):
-    if not isinstance(board, dict):
-        return False
-    rows = board.get("jobs")
-    if (not isinstance(rows, list) or type(board.get("total")) is not int or
-            not 0 <= len(rows) == board["total"] <= 5000 or
-            board.get("complete", True) is not True or board.get("next_cursor") is not None):
-        return False
-    seen = set()
-    for row in rows:
-        if (not isinstance(row, dict) or not isinstance(row.get("title"), str) or
-                not row["title"].strip() or not isinstance(row.get("externalPath"), str)):
-            return False
-        raw = row["externalPath"]
-        path = unquote(raw)
-        if (not raw.startswith("/job/") or any(c in path for c in ("?", "#", chr(92))) or
-                any(ord(c) < 32 for c in path) or
-                any(part in ("", ".", "..") for part in path.split("/")[1:]) or path in seen):
-            return False
-        seen.add(path)
-    return True
-
+from jobradar.workday_identity import validate_board as valid_listing
 
 def compose(assets, download, now, catalog):
     """Keep a board intact. Never union jobs within a board or move its timestamp."""

@@ -264,14 +264,17 @@ def fetch_source(source):
                 confirmed_empty = (len(jobs) == 0 and type(expected) is int and expected == 0)
             elif kind == 'workday':
                 from jobradar.workday_snapshot import board_detail as snapshot_board
+                from jobradar.workday_identity import canonical_path
+                from jobradar.providers.workday import posted_from_relative
                 snapshot = snapshot_board(source['host'], source['tenant'], source['site'])
                 if snapshot is not None:
                     observed_at, postings, snapshot_meta = snapshot
                     public_base = source.get('public_base') or f'https://{source["host"]}/{source["site"]}'
                     jobs = [dict(title=p['title'], url=public_base + p['externalPath'],
-                                 location=p.get('locationsText')) for p in postings]
+                                 location=p.get('locationsText'),posted_at=posted_from_relative(p.get('postedOn'),observed_at)) for p in postings]
                     confirmed_empty = bool(snapshot_meta.get('empty_confirmed')) and len(jobs) == 0
                 else:
+                    observed_at=datetime.now(timezone.utc).isoformat()
                     jobs, seen = [], set()
                     total=None
                     for offset in range(0, 1000, 20):
@@ -289,11 +292,11 @@ def fetch_source(source):
                         batch = data['jobPostings']
                         for j in batch:
                             path = j.get('externalPath')
-                            if not path or path in seen:
+                            if not canonical_path(path) or canonical_path(path) in seen:
                                 raise ValueError('missing or repeated Workday job path')
-                            seen.add(path)
+                            seen.add(canonical_path(path))
                             public_base=source.get('public_base') or f'https://{source["host"]}/{source["site"]}'
-                            jobs.append(dict(title=j.get('title'), url=public_base+path, location=j.get('locationsText')))
+                            jobs.append(dict(title=j.get('title'), url=public_base+path, location=j.get('locationsText'),posted_at=posted_from_relative(j.get('postedOn'),observed_at)))
                         if len(jobs) == total:
                             break
                         if not batch or len(jobs)>total:
@@ -348,6 +351,8 @@ def collect(pt):
             check = employer.verify(key, observations, result["rows"], result["status"] == "success",
                                     empty=result.get("confirmed_empty") is True,
                                     native=result["source"]["kind"] == "official_links")
+            check['collection']=result['status']
+            check['checked_at']=result.get('observed_at')
             result["employer"] = checks[key] = check
             if check["changed"]:
                 result.update(status="error", rows=[], error="Official career route changed or missing")

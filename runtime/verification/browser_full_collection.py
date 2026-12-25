@@ -106,7 +106,7 @@ def main():
                 endpoint=f"/wday/cxs/{source['tenant']}/{source['site']}/jobs"
                 def capture(response):
                     if urlsplit(response.url).netloc==source['host'] and urlsplit(response.url).path==endpoint and response.request.method=='POST':
-                        record={'status':response.status,'challenge':response.headers.get('cf-mitigated')=='challenge'}
+                        record={'status':response.status,'retry_after':response.headers.get('retry-after'),'challenge':response.headers.get('cf-mitigated')=='challenge'}
                         try:record.update(data=response.json(),offset=response.request.post_data_json.get('offset'))
                         except Exception:record['error']='Non-JSON listing response'
                         responses.append(record)
@@ -123,7 +123,11 @@ def main():
                             blocked.add(source['host']);raise IncompleteListing('Browser security challenge; no interaction or retry')
                     if len(responses)<=cursor:raise IncompleteListing('No native listing response before deadline')
                     record=responses[cursor]
-                    if record['challenge']:blocked.add(source['host']);raise IncompleteListing('Native listing returned a security challenge')
+                    if record['status'] in (403,429) or record['challenge']:
+                        item['failure_class']='access_refused'
+                        item['retry_after']=record.get('retry_after')
+                        blocked.add(source['host'])
+                        raise IncompleteListing('Official listing refused access; no interaction or retry')
                     if record['status']!=200 or record.get('error'):raise IncompleteListing(f"Native listing HTTP{record['status']} or invalid JSON")
                     return record
                 page.on('response',capture)
@@ -134,6 +138,7 @@ def main():
                     if response and response.status in (403,429):
                         blocked.add(source['host'])
                         item['failure_class']='access_refused'
+                        item['retry_after']=response.headers.get('retry-after')
                         raise IncompleteListing(f'Official board returned HTTP {response.status}, no retry')
                     if response and response.status >= 400:
                         item['failure_class']='page_error'

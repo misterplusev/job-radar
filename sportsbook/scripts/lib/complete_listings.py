@@ -4,6 +4,7 @@ from urllib.parse import urlsplit
 
 from requests import RequestException
 
+from lib.workday_identity import canonical_path
 from lib.workday_http import WorkdayChallenge, WorkdayDeferred
 
 
@@ -37,12 +38,12 @@ def full_listings(http, endpoint, page_size):
             raise ValueError("Workday page count does not match advertised total")
         for posting in page:
             path = posting.get("externalPath") if isinstance(posting, dict) else None
-            if not isinstance(path, str) or not path.startswith("/job/") or path in paths:
+            if not canonical_path(path) or canonical_path(path) in paths:
                 raise ValueError("Missing, invalid or repeated Workday job URL")
             parsed = urlsplit(path)
             if parsed.query or parsed.fragment or "\\" in path or any(p in (".", "..") for p in path.split("/")):
                 raise ValueError("Invalid Workday job path")
-            paths.add(path)
+            paths.add(canonical_path(path))
             rows.append(posting)
     print(f"[WORKDAY_LISTING] {len(rows)} unique URLs of {total} advertised")
     return rows

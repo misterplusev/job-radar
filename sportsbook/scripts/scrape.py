@@ -118,6 +118,25 @@ def _patch_deactivate(sb_url: str, sb_key: str, company: str, params: dict) -> i
 DEACTIVATE_CHUNK = 40
 
 
+def _url_filter(chunk):
+    return 'in.(' + ','.join('"' + u.replace(chr(92),chr(92)*2).replace('"',chr(92)+'"') + '"' for u in chunk) + ')'
+
+
+def _bounded_chunks(sb_url,company,todo):
+    from urllib.parse import urlencode
+    def fits(items):
+        params={'company':'eq.'+company,'is_active':'eq.true','url':_url_filter(items),'select':'id'}
+        return len((sb_url+'/rest/v1/jobs?'+urlencode(params)).encode())<=6000
+    batch=[]
+    for url in todo:
+        if not fits([url]):raise ValueError('A listing URL exceeds the encoded PATCH budget')
+        if batch and (len(batch)>=DEACTIVATE_CHUNK or not fits(batch+[url])):
+            yield batch
+            batch=[]
+        batch.append(url)
+    if batch:yield batch
+
+
 def deactivate_company_jobs(sb_url: str, sb_key: str, company: str, urls: set | None = None):
     # MERGE 2026-08-12 — combining two independently-correct fixes.
     #
@@ -140,9 +159,9 @@ def deactivate_company_jobs(sb_url: str, sb_key: str, company: str, urls: set | 
     todo = sorted(urls)
     done = failed = 0
     errors: list[str] = []
-    for i in range(0, len(todo), DEACTIVATE_CHUNK):
-        chunk = todo[i:i + DEACTIVATE_CHUNK]
-        quoted = ",".join('"' + u.replace('"', '\\"') + '"' for u in chunk)
+    batches=list(_bounded_chunks(sb_url,company,todo))
+    for i,chunk in enumerate(batches,1):
+        quoted = _url_filter(chunk)[4:-1]
         try:
             # Only rows still marked active are closed. Without this filter every
             # historical closed row was re-updated, and its closed_at overwritten,
@@ -152,7 +171,7 @@ def deactivate_company_jobs(sb_url: str, sb_key: str, company: str, urls: set | 
                                        "url": f"in.({quoted})", "select": "id"})
         except Exception as e:
             failed += len(chunk)
-            msg = f"chunk {i // DEACTIVATE_CHUNK + 1}: {e}"
+            msg = f"chunk {i}: {e}"
             errors.append(msg)
             print(f"[PUBLISH] deactivate {msg} failed for {company}")
     print(f"[PUBLISH] deactivated {done}/{len(todo)} rows for {company}"

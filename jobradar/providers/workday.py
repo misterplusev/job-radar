@@ -73,12 +73,10 @@ def _fetch_page(url, payload, client=None):
     return client.request("POST", url, headers=_HEADERS, json=payload).json()
 
 
+from ..workday_identity import canonical_path
+
 def valid_path(path):
-    if not isinstance(path,str) or not path.startswith("/job/") or not path[5:].strip():
-        return False
-    decoded = unquote(path)
-    return not any(x in decoded for x in ("\\", "?", "#", "//", "\r", "\n", "\x00")) and not any(
-        piece in (".","..") for piece in decoded.split("/"))
+    return canonical_path(path) is not None
 
 
 class WorkdayProvider(Provider):
@@ -140,9 +138,9 @@ class WorkdayProvider(Provider):
                     raise ValueError("Missing Workday title")
                 title = clean_ws(jp["title"])
                 external = jp.get("externalPath")
-                if not title or not valid_path(external) or external in seen:
+                if not title or not valid_path(external) or canonical_path(external) in seen:
                     raise ValueError("Workday missing, invalid or repeated listing identity")
-                seen.add(external)
+                seen.add(canonical_path(external))
                 url = f"https://{host}/{site}{external}"
                 jobs.append(Job(
                     company=company,

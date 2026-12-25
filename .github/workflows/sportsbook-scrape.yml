@@ -108,6 +108,13 @@ jobs:
           python -m py_compile sportsbook/scripts/scrape.py sportsbook/scripts/provider_runner.py sportsbook/scripts/providers/*.py sportsbook/scripts/lib/*.py
           python -c "import playwright, requests, bs4, curl_cffi, paramiko; print('imports OK')"
 
+      - name: Prepare cloud employer evidence and retry deadlines
+        if: github.ref == 'refs/heads/master'
+        working-directory: .
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: python tools/record_evidence.py prepare sportsbook
       - name: Run 24-provider sportsbook jobs scrape (incl. Rebet Gusto SSH relay)
         id: scrape
         run: python -u sportsbook/scripts/scrape.py
@@ -170,7 +177,15 @@ jobs:
           name: sportsbook-scrape-manifest-${{ github.run_id }}
           path: sportsbook/data/runtime/latest_scrape_manifest.json
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 30
+
+      - name: Store cloud employer evidence and retry deadlines
+        if: always() && !cancelled() && github.ref == 'refs/heads/master'
+        working-directory: .
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: python tools/record_evidence.py store sportsbook
 
   handoff_deliver:
     needs: [resolve_slot, scrape]

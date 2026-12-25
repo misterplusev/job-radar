@@ -4,6 +4,7 @@ No credentials enter logs, snapshots or the public board. Cloud mode fails close
 when persistence fails. URL identity and first observations survive rebuilds.
 """
 import json
+from datetime import datetime, timezone
 import os
 import sqlite3
 import time
@@ -88,6 +89,8 @@ class CloudStorage:
 
     def persist(self, con, results, run_id, trigger):
         con.row_factory=sqlite3.Row
+        basis={j['url']:'employer_relative' for r in results if r['source']['kind']=='workday'
+               for j in r['rows'] if j.get('posted_at')}
         rows=[]
         for r in con.execute('select * from team_jobs'):
             d=dict(r);row={k:d.get(k) for k in JOB_FIELDS}
@@ -95,13 +98,15 @@ class CloudStorage:
             row.update(company=d.get('company') or d['team'],teams=json.loads(d['teams']) if d.get('teams') else None,
                        ats=d.get('platform'),scraped_at=d.get('last_seen_at'),is_active=bool(d['is_active']))
             rows.append(row)
-        self.upsert('team_jobs',rows,'url')
+        known=[dict(row,date_basis=basis[row['url']]) for row in rows if row['url'] in basis and row.get('posted_at')]
+        self.upsert('team_jobs',[row for row in rows if row['url'] not in basis or not row.get('posted_at')],'url')
+        if known:self.upsert('team_jobs',known,'url')
         obs=[dict(r) for r in con.execute('select * from team_job_observations')]
         for o in obs:o['is_active']=bool(o['is_active'])
         self.upsert('team_job_observations',obs,'source_id,url')
         runs=[dict(run_id=run_id,provider=r['source']['key'],source=r['source']['key'],platform=r['source']['kind'],
              status=r['status'],job_count=len(r['rows']),duration_ms=r['duration_ms'],error_summary=r.get('error'),
-             created_at=r['observed_at'],trigger_source=trigger) for r in results]
+             observed_at=r['observed_at'],created_at=datetime.now(timezone.utc).isoformat(),trigger_source=trigger) for r in results]
         self.upsert('team_job_scrape_runs',runs,'run_id,provider')
         return len(rows)
 
