@@ -110,19 +110,19 @@ class SealCarriesSkippedPostings(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 seal.seal(folder, folder / "catalog.json", {})
 
-    def test_board_with_one_skipped_posting_is_sealed(self):
+    def test_unreadable_identity_withholds_only_the_incomplete_board(self):
         data = self.sealed({}, skipped_in_receipt=1, skipped_in_data=1)
-        self.assertEqual(len(data["boards"]), 19)
-        board = data["boards"][BOARD]
-        self.assertEqual((board["total"], board["advertised_total"], board["collected"], board["skipped_malformed"], board["empty_confirmed"]), (3, 4, 3, 1, False))
+        self.assertEqual(len(data['boards']),18)
+        self.assertNotIn(BOARD,data['boards'])
+        self.assertIn("m:0",data["missing_sources"])
 
     def test_clean_zero_board_carries_explicit_empty_confirmation(self):
         board = self.sealed({}, skipped_in_receipt=0, skipped_in_data=0, jobs=[])["boards"][BOARD]
         self.assertEqual((board["total"], board["advertised_total"], board["collected"], board["skipped_malformed"], board["empty_confirmed"]), (0, 0, 0, 0, True))
 
     def test_skipped_rows_never_become_confirmed_empty(self):
-        board = self.sealed({}, skipped_in_receipt=1, skipped_in_data=1, jobs=[])["boards"][BOARD]
-        self.assertFalse(board["empty_confirmed"])
+        data=self.sealed({},skipped_in_receipt=1,skipped_in_data=1,jobs=[])
+        self.assertNotIn(BOARD,data['boards'])
 
     def test_receipt_and_data_must_agree_on_the_skip_count(self):
         with self.assertRaises(AssertionError):
@@ -145,25 +145,19 @@ class SealCarriesSkippedPostings(unittest.TestCase):
         self.assertIn("/job/City/Role_7", paths)
         self.assertNotIn("/job/City/Role_8", paths)   # really gone: it leaves the listing as before
 
-    def test_unidentifiable_posting_holds_the_jobs_that_would_leave_for_a_limited_time(self):
-        old = (datetime.fromisoformat(AT) - timedelta(days=8)).isoformat()
-        recent = (datetime.fromisoformat(AT) - timedelta(days=2)).isoformat()
-        before = previous([posting(0), posting(1), posting(2), posting(7), {**posting(8), "held_since": recent}, {**posting(9), "held_since": old}])
-        data = self.sealed(before, skipped_in_receipt=1, skipped_in_data=1, skipped_rows=[{"externalPath": None, "bulletFields": None}])
-        board = data["boards"][BOARD]
-        held = {j["externalPath"]: j.get("held_since") for j in board["jobs"] if "held_since" in j}
-        self.assertEqual(held, {"/job/City/Role_7": AT, "/job/City/Role_8": recent})   # Role_9 was held for 8 days: released
-        self.assertEqual((board["total"], board["held"], board["unidentified"]), (5, 2, 1))
+    def test_unidentifiable_posting_maintains_hold_even_after_seven_days(self):
+        before = previous([posting(0),posting(1),posting(2),dict(posting(7),held_since="2026-01-01T00:00:00+00:00")])
+        data=self.sealed(before,skipped_in_receipt=1,skipped_in_data=1,skipped_rows=[{}])
+        self.assertNotIn(BOARD,data["boards"])
 
-    def test_old_collector_file_without_details_counts_as_unidentifiable(self):
-        before = previous([posting(0), posting(1), posting(2), posting(7)])
-        board = self.sealed(before, skipped_in_receipt=1, skipped_in_data=1)["boards"][BOARD]
-        self.assertEqual((board["held"], board["unidentified"]), (1, 1))
+    def test_old_collector_file_without_details_cannot_authorize_closures(self):
+        data=self.sealed(previous([posting(7)]),skipped_in_receipt=1,skipped_in_data=1)
+        self.assertNotIn(BOARD,data["boards"])
 
-    def test_new_untitled_posting_holds_nothing(self):
-        before = previous([posting(0), posting(1), posting(2), posting(7)])
-        board = self.sealed(before, skipped_in_receipt=1, skipped_in_data=1, skipped_rows=[{"externalPath": "/job/City/Brand_New", "bulletFields": None}])["boards"][BOARD]
-        self.assertEqual((board["total"], board["carried"], board["held"], board["new_unreadable"]), (3, 0, 0, 1))
+    def test_unknown_path_may_already_exist_in_the_database(self):
+        before=previous([posting(7)])
+        data=self.sealed(before,skipped_in_receipt=1,skipped_in_data=1,skipped_rows=[{"externalPath":"/job/City/Brand_New"}])
+        self.assertNotIn(BOARD,data["boards"])
 
     def test_skipped_posting_with_no_readable_previous_listing_publishes_nothing(self):
         def unavailable():
@@ -198,7 +192,7 @@ class SealCarriesSkippedPostings(unittest.TestCase):
                 _, rows, meta = reader.board_detail("h0.example", "t", "s")
             self.assertEqual(rows, []); self.assertFalse(meta["empty_confirmed"])
 
-    def test_the_scrapers_reader_accepts_a_listing_with_carried_and_held_jobs(self):
+    def test_the_scrapers_reader_rejects_ambiguous_board(self):
         before = previous([posting(0), posting(1), posting(2), posting(7, title="Dealer"), posting(8)])
         rows = [{"externalPath": "/job/City/Role_7", "bulletFields": None}, {"externalPath": None, "bulletFields": None}]
         now = datetime.now(timezone.utc).isoformat()
@@ -212,9 +206,8 @@ class SealCarriesSkippedPostings(unittest.TestCase):
             (folder / "listing.json.gz").write_bytes(gzip.compress(json.dumps(data).encode()))
             reader = load("workday_snapshot_under_test", "jobradar/workday_snapshot.py")
             with patch.dict(os.environ, {"WORKDAY_LISTINGS_FILE": str(folder / "listing.json.gz")}):
-                observed, jobs = reader.board("h0.example", "t", "s")
-        self.assertEqual(observed, now)
-        self.assertEqual(sorted(j["externalPath"] for j in jobs), [f"/job/City/Role_{n}" for n in (0, 1, 2, 7, 8)])
+                self.assertIsNone(reader.board("h0.example", "t", "s"))
+        self.assertNotIn(BOARD,data['boards'])
 
 
 if __name__ == "__main__":

@@ -84,7 +84,10 @@ def board_detail(host, tenant, site):
         age = (datetime.now(timezone.utc) - observed).total_seconds()
         if age < -60 or age > 3 * 3600:
             return None
-        from .workday_identity import validate_board
+        if __package__:
+            from .workday_identity import validate_board
+        else:
+            from jobradar.workday_identity import validate_board
         if not validate_board(data):
             raise ValueError("invalid or incomplete Workday board")
         rows = data["jobs"]
