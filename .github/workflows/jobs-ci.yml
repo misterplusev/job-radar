@@ -28,6 +28,7 @@ jobs:
       - name: Scheduler regression tests
         if: ${{ !cancelled() && hashFiles('runtime/cloudflare/worker.mjs') != '' }}
         run: node --test runtime/cloudflare/test_*.mjs
+      - run: node --test sports_teams/board/test_*.mjs
       - name: Team board regression tests
         if: ${{ !cancelled() && hashFiles('sports_teams/requirements.txt') != '' }}
         working-directory: sports_teams

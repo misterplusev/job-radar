@@ -16,7 +16,7 @@ export function jobCardMarkup(job, { logoUrl = '', applied = false } = {}) {
       <div class="job-actions">${url ? `<a href="${e(url)}" target="_blank" rel="noopener noreferrer">Open listing ↗</a>` : ''}<button type="button" class="apply-btn" aria-pressed="${applied}" data-c="${e(job.company)}" data-u="${e(job.url)}" data-t="${e(job.title)}">${applied ? 'Applied ✓' : 'Mark applied'}</button></div>
     </div>
     <p class="job-location">${e(job.location || 'Location not listed')}</p>
-    <div class="job-meta"><span>Posted: ${e(postedLabel(job.posted_at))}</span>${job.ats || job.platform ? `<span>${e(job.ats || job.platform)}</span>` : ''}${job.league ? `<span>${e(job.league)}</span>` : ''}<span class="job-badge${job.is_active ? '' : ' closed'}">${job.is_active ? 'Active' : 'Closed'}</span>${/remote/i.test(job.location || '') ? '<span class="job-badge">Remote</span>' : ''}${applied ? '<span class="job-badge applied">Applied</span>' : ''}</div>
+    <div class="job-meta"><span>Posted: ${e(postedLabel(job.posted_at))}</span>${job.ats || job.platform ? `<span>${e(job.ats || job.platform)}</span>` : ''}${job.league ? `<span>${e(job.league)}</span>` : ''}<span class="job-badge${job.is_active ? '' : ' closed'}">${job.is_active ? 'Active' : job.is_active === false ? 'Closed' : job.opening_state === 'retention_hold' ? 'On hold' : 'Unconfirmed'}</span>${/remote/i.test(job.location || '') ? '<span class="job-badge">Remote</span>' : ''}${applied ? '<span class="job-badge applied">Applied</span>' : ''}</div>
     ${job.salary ? `<p class="job-salary">${e(job.salary)}</p>` : ''}
     <details class="job-details" data-id="${e(job.id)}"><summary>Job description</summary><div class="job-description">Open to load the description.</div></details>
   </article>`
