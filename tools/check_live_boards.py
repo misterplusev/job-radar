@@ -26,6 +26,22 @@ with sync_playwright() as driver:
                 if u.path=='/jobs-health' or (u.hostname or '').endswith('.workers.dev') and 'jobs' in (u.hostname or ''):
                     attempted.append(endpoint(u))
             page.on('request',note)
+            if m['id']=='sportsbook' and kind=='dashboard_url':
+                # Only retain public endpoint labels, HTTP status and failure classes.
+                page.add_init_script("""(() => {
+                    const original=window.fetch;
+                    const probes=window.__statusChecks=[];
+                    window.fetch=function(input,...args) {
+                      const u=new URL(input instanceof Request ? input.url : String(input),location.href);
+                      if(!u.pathname.includes('jobs-health') && !u.hostname.endsWith('.workers.dev')) return original.call(this,input,...args);
+                      const r={url:u.href==='https://abet-jobs-scheduler.abetscrape.workers.dev/jobs-health'?'scheduler':
+                               u.hostname==='abet-jobs-watchdog.abetco.workers.dev'?'legacy':'other'};
+                      probes.push(r);
+                      const promise=original.call(this,input,...args);
+                      promise.then(res=>{r.http=res.status},e=>{r.failure=e.name});
+                      return promise;
+                    }
+                })()""")
             failures=[]
             def endpoint(u):
                 return {'abet-jobs-scheduler.abetscrape.workers.dev':'scheduler',
@@ -67,7 +83,16 @@ with sync_playwright() as driver:
                     row['export_control']=page.locator('#export-marks').count()==1
                     assert row['export_control']
                 if m['id']=='sportsbook' and kind=='dashboard_url':
-                    row['scheduler_status_loaded']=('abet-jobs-scheduler.abetscrape.workers.dev',200) in health
+                    row['runtime']=page.evaluate("""() => ({
+                        fetches:window.__statusChecks.filter(s=>s.url!=='other').slice(0,5),
+                        other:window.__statusChecks.filter(s=>s.url==='other').length,
+                        timeouts:typeof AbortSignal.timeout,
+                        widget:!!document.querySelector('.jbw-freshness-banner'),
+                        perf:performance.getEntriesByType('resource').filter(r=>r.name==='https://abet-jobs-scheduler.abetscrape.workers.dev/jobs-health').length,
+                        script:document.querySelectorAll('script[type="module"]').length
+                    })""")
+                    row['scheduler_status_loaded']=('abet-jobs-scheduler.abetscrape.workers.dev',200) in health or any(
+                        entry.get('url')=='scheduler' and entry.get('http')==200 for entry in row['runtime']['fetches'])
                     assert row['scheduler_status_loaded']
                 row['passed']=True
             except Exception as exc:
