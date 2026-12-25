@@ -20,6 +20,12 @@ with sync_playwright() as driver:
             table=tables[m['id']]
             reads=[]
             health=[]
+            attempted=[]
+            def note(req):
+                u=urlsplit(req.url)
+                if u.path=='/jobs-health' or (u.hostname or '').endswith('.workers.dev') and 'jobs' in (u.hostname or ''):
+                    attempted.append(endpoint(u))
+            page.on('request',note)
             failures=[]
             def endpoint(u):
                 return {'abet-jobs-scheduler.abetscrape.workers.dev':'scheduler',
@@ -52,6 +58,11 @@ with sync_playwright() as driver:
                     row['unconfirmed_visible']=True
                     board.select_option('active')
                     page.wait_for_function('''() => [...document.querySelectorAll('.job-badge')].some(b=>b.textContent==='Active')''',timeout=35000)
+                if m['id']=='robotics' and kind=='dashboard_url':
+                    row['saw_preview']='Preview' in page.locator('.board-results').first.inner_text()
+                    page.wait_for_function('''() => [...document.querySelectorAll('.board-results')].some(b=>b.innerText.includes('Showing'))''',timeout=185000)
+                    row['cursor_finished']=len(reads)>3 and all(c in (200,206) and scope=='eq.true' for c,scope in reads)
+                    assert row['cursor_finished'] and not page.locator('.board-error').count()
                 if m['id']=='sports_teams' and kind=='board':
                     row['export_control']=page.locator('#export-marks').count()==1
                     assert row['export_control']
@@ -62,7 +73,7 @@ with sync_playwright() as driver:
             except Exception as exc:
                 row.update(error=type(exc).__name__,controls=page.locator('select').count(),read_count=len(reads),cards=page.locator('.job-card').count())
             finally:
-                row.update(health_requests=[[endpoint(urlsplit('https://'+host)),status] for host,status in health],
+                row.update(attempted_status=attempted[:3],health_requests=[[endpoint(urlsplit('https://'+host)),status] for host,status in health],
                            read_status=[c for c,_ in reads],network_failed=failures[:6])
                 print(json.dumps(row),flush=True)
                 page.close()
