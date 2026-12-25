@@ -10,10 +10,15 @@ def get(url,headers=None):
 def read_public(url):
     html=get(url+'?jobs_verify='+str(int(time.time())))
     refs=re.findall(r'''(?:src|href)=["']([^"']+\.js(?:\?[^"']*)?)["']''',html)
+    # Analytics is not a database client. Only app assets participate in this gate.
+    refs=[p for p in refs if not p.startswith('/_vercel/insights/')]
     def asset(p):
         full=urllib.parse.urljoin(url,p)
         if urllib.parse.urlsplit(full).netloc!=urllib.parse.urlsplit(url).netloc:return ''
-        return get(full)
+        try: return get(full)
+        except urllib.error.HTTPError as exc:
+            print('Required asset failed',urllib.parse.urlsplit(full).path,exc.code)
+            raise
     pages=[html]
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
         for text in pool.map(asset,sorted(set(refs))[:60]):
@@ -26,7 +31,7 @@ sites=['https://misterplusev.github.io/'+p+'/' for p in ['job-radar','jobradar-t
 results={}
 for u in sites:
     try:results[u]=read_public(u)
-    except Exception as exc:results[u]={'error':type(exc).__name__}
+    except Exception as exc:results[u]={'error':type(exc).__name__,'status':getattr(exc,'code',None)}
 root='https://alxgteasytezekyunyjk.supabase.co/rest/v1/'
 for table in ['jobs','team_jobs','tech_jobs','robotics_jobs']:
     rows=json.loads(get(root+table+'?select=id&is_active=eq.true&limit=1',{'apikey':pub}))
