@@ -1,4 +1,9 @@
-# Jobs pipeline status · December 12, 2026 UTC
+# Jobs pipeline status · December 25, 2026 UTC
+
+## Employer verification
+
+Coverage remains degraded. Each feed now records employer page checks and route-level reconciliation evidence. See the [operating guide](../../EMPLOYER_VERIFICATION.md). The new hosted evidence workflow uses no production credentials. Review the next production receipts separately for persistence and delivery. Earlier entries below describe historical runs.
+
 
 ## 2026-12-16 UTC - employer freshness and retention evidence
 

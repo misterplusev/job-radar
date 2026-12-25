@@ -1,5 +1,10 @@
 # Robotics Job Radar
 
+## Employer verification · 2026-12-25 UTC
+
+The scheduled collector checks each registered employer page and records source-specific closure authority. See the [operator guide](EMPLOYER_VERIFICATION.md) for evidence levels, cloud verification, known gaps and recovery. A successful provider request alone cannot authorize missing-job cleanup.
+
+
 **December 12, 2026.** [Production status](docs/job-scrapers/STATUS.md) · [operations](docs/job-scrapers/RUNBOOK.md) · [repair log](docs/job-scrapers/REPAIRS_20261212.md).
 
 The production Cloudflare scheduler dispatches four GitHub Actions collectors, each twice daily. The duplicate timer was removed. Robotics ingestion and sportsbook delivery resumed. Workday coverage remains partial. Use the [cloud audit](https://github.com/misterplusev/job-radar/actions/workflows/jobs-audit.yml) and source receipts to distinguish retained listings from fresh observations.

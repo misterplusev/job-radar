@@ -1,5 +1,10 @@
 # ABET jobs operations
 
+## 2026-12-25 UTC · Employer pages
+
+Use [the employer verification guide](../../EMPLOYER_VERIFICATION.md) before reading older instructions. All collectors run in GitHub Actions. The former Space is retired. Check the current provider receipt and the independent employer evidence separately. Keep unconfirmed inventories on hold, including Workday challenges. The workflow for hosted read-only proof has no publishing step.
+
+
 ## 2026-12-16 UTC - employer freshness and retention evidence
 
 See [per-employer preflight](../../runtime/workday/EMPLOYER_FRESHNESS.md). The [hosted regression](https://github.com/misterplusev/job-radar/actions/runs/49875669225) passed. [Teams](https://github.com/misterplusev/job-radar/actions/runs/49875864743) and [robotics](https://github.com/misterplusev/job-radar/actions/runs/49875872845) exercised separate scopes. Inspect provider results before declaring recovery. The read-only jobs audit now includes workday-freshness.json and the 24-hour retention total for robotics and tech. An unavailable supplemental board may still succeed via the direct route. Missing observations stay unknown. On December 16 the 14-day unseen policy closed 503 robotics rows. This reduced active blank counts without confirming vacancies or filling text. Verify exact run receipts and preserve the prior baseline. The [approved export procedure](../../runtime/workday/RECOVERY_14.md) remains conditional.

@@ -26,7 +26,7 @@
       "applications_table": "robotics_applications",
       "webhook_secret": "DISCORD_WEBHOOK_JOBS",
       "board": "https://misterplusev.github.io/robotics-jobradar-board/",
-      "local_checkout": "D:/abet/job-radar",
+      "local_checkout": null,
       "dashboard_url": "https://abet-dashboard.vercel.app/?section=jobs&tab=robotics-jobs",
       "scheduler": {
         "type": "cloudflare-durable-object-alarm",
@@ -65,7 +65,7 @@
       "applications_table": "tech_applications",
       "webhook_secret": "DISCORD_WEBHOOK_JOBS",
       "board": "https://misterplusev.github.io/jobradar-tech-board/",
-      "local_checkout": "D:/abet/job-radar-tech",
+      "local_checkout": null,
       "dashboard_url": "https://abet-dashboard.vercel.app/?section=jobs&tab=tech-jobs",
       "scheduler": {
         "type": "cloudflare-durable-object-alarm",
@@ -105,7 +105,7 @@
       "applications_table": "applications",
       "webhook_secret": "DISCORD_WEBHOOK_SPORTSBOOK",
       "board": "https://sportsbook-jobs-dashboard.vercel.app",
-      "local_checkout": "D:/abet/job-radar",
+      "local_checkout": null,
       "local_checkout_note": "Verify the master revision before use. The former Space checkout is historical.",
       "dashboard_url": "https://abet-dashboard.vercel.app/?section=jobs&tab=jobs-browser",
       "observed_crons": [],
@@ -151,7 +151,7 @@
       "board": "https://misterplusev.github.io/job-radar/",
       "health": "https://misterplusev.github.io/job-radar/health.json",
       "coverage": "https://misterplusev.github.io/job-radar/coverage.json",
-      "local_checkout": "D:/abet/job-radar/sports_teams",
+      "local_checkout": null,
       "dashboard_url": "https://abet-dashboard.vercel.app/?section=jobs&tab=teams-jobs",
       "scheduler": {
         "type": "cloudflare-durable-object-alarm",
@@ -178,13 +178,22 @@
     "repo": "misterplusev/abet-mlb-monitor-widgets",
     "branch": "main",
     "url": "https://abet-dashboard.vercel.app/",
-    "local_checkout": "D:/abet_ops/abet-dashboard",
+    "local_checkout": null,
     "registry": "src/lib/jobModules.js",
     "widgets": [
       "src/widgets/JobsBrowserWidget.jsx",
       "src/widgets/IndustryJobsWidget.jsx"
     ],
     "project_id": "prj_akr4Q0Dq7t8Pnuf6JpkO5BAZry8z"
+  },
+  "employer_verification": {
+    "added_utc": "2026-12-25",
+    "workflow": "employer-proof.yml",
+    "mode": "manual read-only evidence, no production writes",
+    "operator_guide": "EMPLOYER_VERIFICATION.md",
+    "engine": "jobradar/employer.py",
+    "pages": {"robotics": "config/employer_pages.json", "tech": "config/employer_pages.json", "sportsbook": "sportsbook/employer_pages.json", "sports_teams": "sports_teams/official_careers_registry.json"},
+    "checkout": "Verify the remote default branch before use. Historical local paths are not deployment identities."
   },
   "verification_scope": "Check the latest two due UTC slots and inspect ingestion, provider, delivery and board receipts separately. See REPAIRS_20261212.md. No production GitHub crons.",
   "application_marks": {
