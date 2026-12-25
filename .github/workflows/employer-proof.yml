@@ -1,6 +1,12 @@
 name: Employer evidence (read-only)
 on:
   workflow_dispatch:
+    inputs:
+      team_routes:
+        description: 'Optional registered team keys separated by commas. Leave empty for all three feeds.'
+        type: string
+        default: ''
+        required: false
 permissions:
   contents: read
 jobs:
@@ -10,9 +16,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        feed: [robotics, teams]
+        feed: ${{ fromJSON(inputs.team_routes && '["teams"]' || '["robotics","teams"]') }}
     env:
       BOSTON_EMPLOYER_SEARCH: "1"
+      TEAM_ROUTES: ${{ inputs.team_routes }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -32,6 +39,7 @@ jobs:
           if-no-files-found: error
 
   sportsbook:
+    if: inputs.team_routes == ''
     runs-on: ubuntu-latest
     timeout-minutes: 25
     container:
