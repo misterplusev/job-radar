@@ -1,9 +1,9 @@
 name: Read-only jobs audit
 on:
   workflow_dispatch:
-  # Robotics runs last in each staggered group. Inspect even if collection failed.
+  # Each collection in this repository has a separate read-only completion receipt.
   workflow_run:
-    workflows: [job-radar-pipeline]
+    workflows: [job-radar-pipeline, sports-teams-jobs, sportsbook-scrape]
     types: [completed]
     branches: [master]
 permissions:
@@ -26,13 +26,13 @@ jobs:
       - name: Inspect dispatch, delivery and published health without collection
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python docs/job-scrapers/verify_scrapers.py --out jobs-verification.json --strict
+        run: python docs/job-scrapers/verify_scrapers.py --out jobs-verification.json
       - name: Check queue age, acknowledgments and provider windows
         if: ${{ !cancelled() && github.ref == 'refs/heads/master' }}
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-        run: python docs/job-scrapers/verify_queues.py
+        run: python docs/job-scrapers/verify_queues.py --report-only
       - name: Read employer-level supplemental coverage without collecting
         if: ${{ !cancelled() }}
         env:
@@ -42,6 +42,12 @@ jobs:
         run: |
           pip install requests==2.32.5
           python -m runtime.workday.freshness
+      - name: Check scheduler and delivery independently
+        if: always() && !cancelled()
+        run: python docs/job-scrapers/audit_gates.py infrastructure
+      - name: Check source coverage independently
+        if: always() && !cancelled()
+        run: python docs/job-scrapers/audit_gates.py coverage
       - name: Publish a compact per-feed job summary
         if: always()
         run: python docs/job-scrapers/summarize_audit.py
@@ -53,5 +59,6 @@ jobs:
             jobs-verification.json
             jobs-queue-health.json
             workday-freshness.json
+            gate-*.json
           if-no-files-found: error
           retention-days: 7

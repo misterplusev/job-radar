@@ -116,7 +116,7 @@ def retention(feed, now, fetch=read):
     return {"receipts": count, "closed_unseen_24h": sum(int(r["unseen"]) for r in rows)}
 
 
-def main():
+def main(report_only=False):
     report = {}
     registry = json.loads(Path(__file__).with_name("scrapers.json").read_text(encoding="utf-8"))
     modules = {m["id"]: m for m in registry["modules"]}
@@ -143,8 +143,12 @@ def main():
         report[feed] = dict(result, source_window=source, coverage=quality, checked_at=now.isoformat())
         print(feed, json.dumps(report[feed]))
     Path("jobs-queue-health.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    if report_only: return 0
     return int(any(r["warnings"] or r["source_window"]["warnings"] for r in report.values()))
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    import argparse
+    args=argparse.ArgumentParser()
+    args.add_argument("--report-only",action="store_true")
+    raise SystemExit(main(args.parse_args().report_only))

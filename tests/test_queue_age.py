@@ -54,7 +54,7 @@ class QueueProof(unittest.TestCase):
         workflows = DOCS.parents[1] / ".github/workflows"
         audit = (workflows / "jobs-audit.yml").read_text()
         owner = (workflows / "pipeline.yml").read_text().splitlines()[0].split(": ",1)[1]
-        self.assertIn("workflows: [" + owner + "]", audit)
+        self.assertIn("workflows: [" + owner + ", sports-teams-jobs, sportsbook-scrape]", audit)
         self.assertIn("types: [completed]", audit)
         self.assertIn("branches: [master]", audit)
         self.assertIn("head_repository.full_name == github.repository", audit)

@@ -67,6 +67,14 @@ def selection(catalog, value):
     return requested
 
 
+def deferred_hosts(value, catalog, now):
+    data=json.loads(value)
+    allowed={row["host"] for row in catalog}
+    if not isinstance(data,dict) or not set(data)<=allowed or any(type(t) not in (int,float) or not 0<t<253402300800 for t in data.values()):
+        raise ValueError("Invalid Workday deadline receipt")
+    return {host for host,t in data.items() if t>now}
+
+
 def main():
     assert os.environ.get('CLOUD_BROWSER_FULL_COLLECTION_APPROVED')=='true','Separate explicit approval required; first compatibility session has ended'
     assert os.environ.get('GITHUB_ACTIONS')=='true' and os.name=='nt','GitHub-hosted Windows only'
@@ -80,6 +88,7 @@ def main():
     if not state['ok']:raise SystemExit(state['reason'])
     catalog=json.loads((root/'full-browser-catalog.json').read_text())
     assert len(catalog)==19
+    deferred=deferred_hosts(os.environ['WORKDAY_HOST_DEADLINES'],catalog,time.time())
     requested=selection(catalog, os.environ.get("WORKDAY_SOURCE_IDS",""))
     out=Path('proof/workday-full-listings');out.mkdir(parents=True,exist_ok=True)
     started=time.monotonic();deadline=started+900;requests_count=[0];owned=[];browser=None;blocked=set()
@@ -99,6 +108,10 @@ def main():
                 item={**source,'complete':False};listing=Listing();responses=[];begin=time.monotonic();source_deadline=min(deadline,begin+180)
                 if source['id'] not in requested:
                     item['skipped_by_plan']=True
+                    report['sources'].append(item)
+                    continue
+                if source['host'] in deferred:
+                    item.update(failure_class='cooldown',error='Persisted provider retry deadline has not elapsed')
                     report['sources'].append(item)
                     continue
                 if source['host'] in blocked:
@@ -195,7 +208,7 @@ def main():
                         and report['browser_count'] == 1 and report['production_writes'] == report['discord_sends'] == 0)
         partial = safe_session and any(r['complete'] for r in report['sources'])
         all_upstream_blocked = (safe_session and bool(blocked_rows)
-                                and all(r.get('failure_class') in ('access_refused','access_challenge','service_interruption')
+                                and all(r.get('failure_class') in ('access_refused','access_challenge','service_interruption','cooldown')
                                         or 'Host challenge observed earlier' in str(r.get('error') or '')
                                         for r in blocked_rows))
         if not partial and not all_upstream_blocked:
