@@ -9,7 +9,10 @@ from .ashby import AshbyProvider
 from .amazon import AmazonProvider
 from .workday import WorkdayProvider
 
+from .pinpoint import PinpointProvider
+
 _REGISTRY = {
+    "pinpoint": PinpointProvider,
     "teamtailor": TeamtailorProvider,
     "greenhouse": GreenhouseProvider,
     "lever": LeverProvider,

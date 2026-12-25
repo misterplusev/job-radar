@@ -76,9 +76,10 @@ BOARD_NAMES = {
     "skydio": "Skydio",
     "serverobotics": "Serve Robotics",
     "brinc": "Brinc Drones",
-    "swoop": "Swoop Aero",
+    "swoop": "Swoop Technologies",
     "helm-ai": "Helm.ai",
-    "impulse": "Impulse Space",
+    "impulse": "Impulse Labs",
+    "impulsespace": "Impulse Space",
     "oxa": "Oxa",
     # --- workday ---
     "bostondynamics": "Boston Dynamics",

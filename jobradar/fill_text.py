@@ -75,7 +75,9 @@ def plan(rows, providers):
         if len(selected) >= LIMIT:
             break
         if key not in providers or key[0] not in ALLOWED:
-            raise ValueError("Unknown provider")
+            totals["failed_sources"] += 1
+            print("Deferred unregistered or retired provider", key[0], key[1])
+            continue
         try:
             jobs = fetch_provider(providers[key], "description-only", timeout=180)
         except PartialBoard as partial:
