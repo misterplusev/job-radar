@@ -23,7 +23,9 @@
 <label>Start with <select id="limit"><option>100</option><option>200</option><option>500</option><option value="all">All</option></select></label>
 <label><input type="checkbox" id="international" checked> Include international &amp; unspecified locations</label>
 <label><input type="checkbox" id="remote"> Remote only</label>
-<label><input type="checkbox" id="unapplied"> Hide marked applications</label>
+<label><input type="checkbox" id="unapplied"> Hide marks saved in this browser</label>
+<button type="button" id="export-marks">Export local marks</button>
+<span id="export-result" role="status"></span>
 </div>
 <p class="board-results" id="count" aria-live="polite"></p><p class="board-status" id="health"></p><div id="loading"> <div class=abet-chip-loader role=status aria-live=polite><div class=abet-chip-perspective><div class=abet-chip-spinner><div class=abet-chip-face><span class=abet-chip-seg style="transform:rotate(0deg)"></span><span class=abet-chip-seg style="transform:rotate(45deg)"></span><span class=abet-chip-seg style="transform:rotate(90deg)"></span><span class=abet-chip-seg style="transform:rotate(135deg)"></span><span class=abet-chip-seg style="transform:rotate(180deg)"></span><span class=abet-chip-seg style="transform:rotate(225deg)"></span><span class=abet-chip-seg style="transform:rotate(270deg)"></span><span class=abet-chip-seg style="transform:rotate(315deg)"></span><span class=abet-chip-txt>α</span></div><div class="abet-chip-face abet-chip-back"><span class=abet-chip-seg style="transform:rotate(0deg)"></span><span class=abet-chip-seg style="transform:rotate(45deg)"></span><span class=abet-chip-seg style="transform:rotate(90deg)"></span><span class=abet-chip-seg style="transform:rotate(135deg)"></span><span class=abet-chip-seg style="transform:rotate(180deg)"></span><span class=abet-chip-seg style="transform:rotate(225deg)"></span><span class=abet-chip-seg style="transform:rotate(270deg)"></span><span class=abet-chip-seg style="transform:rotate(315deg)"></span><span class=abet-chip-txt>α</span></div></div></div></div>
 </div>
@@ -35,6 +37,19 @@ import { filterJobs, postedLabel, initialVisibleCount, nextVisibleCount, fetchAl
 const SB_URL="https://alxgteasytezekyunyjk.supabase.co", SB_ANON="sb_publishable_ANO9QUU33XBC7uhDVStcxQ_yJZpCJ3g", POLL="every 12 hours";
 const el=id=>document.getElementById(id);let jobs=[],shown=100,matching=0,observer;
 const marks=()=>{try{return new Set(JSON.parse(localStorage.getItem('abet.team.applications')||'[]'))}catch{return new Set()}};
+el('export-marks').addEventListener('click',()=>{
+ try {
+  const urls=JSON.parse(localStorage.getItem('abet.team.applications')||'[]')
+  if(!Array.isArray(urls))throw Error('format')
+  const list=[...new Set(urls.filter(u=>typeof u==='string'&&u.startsWith('https://')))]
+  if(!list.length){el('export-result').textContent='No local marks to export.';return}
+  const blob=new Blob([JSON.stringify({format:'abet-team-marks-v1',urls:list})],{type:'application/json'})
+  const a=document.createElement('a')
+  a.href=URL.createObjectURL(blob);a.download='private-team-marks.json';a.click()
+  setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+  el('export-result').textContent='Review this file in the signed-in dashboard under Teams. Keep it private.'
+ } catch {el('export-result').textContent='Could not read local marks. Nothing was removed.'}
+});
 function node(tag,text,cls){const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n}
 function fill(id,values){const existing=new Set([...el(id).options].map(o=>o.value));[...new Set(values.filter(v=>v&&!existing.has(v)))].sort().forEach(v=>{const o=node('option',v);o.value=v;el(id).append(o)})}
 function render(reset=true){
