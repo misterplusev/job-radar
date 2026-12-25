@@ -6,6 +6,7 @@ import sys
 import threading
 import time
 import uuid
+from lib.iso_time import read_timestamp
 from lib.workday_http import source_budget
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta, timezone
@@ -195,7 +196,7 @@ def judge_blocked(receipts: Sequence[ProviderReceipt], last_success: Mapping[str
             hours = None
             if seen:
                 try:
-                    hours = (moment - datetime.fromisoformat(str(seen).replace("Z", "+00:00"))).total_seconds() / 3600
+                    hours = (moment - read_timestamp(str(seen))).total_seconds() / 3600
                 except ValueError:
                     hours = None
             stale = hours is None or hours > BLOCKED_STALE_HOURS

@@ -20,6 +20,7 @@ from provider_runner import ProviderReceipt, ProviderRun, judge_blocked, run_pro
 from providers import PROVIDERS
 from providers._role_filter import filter_enabled, is_corporate_role
 from providers.base import Job
+from lib.iso_time import read_timestamp
 from lib.workday_http import diagnostic_summary
 from lib.workday_detail_cache import read_index as read_workday_detail_index
 
@@ -383,11 +384,12 @@ def _is_recently_posted(posted_at_str: str | None) -> bool:
     if not posted_at_str:
         return False
     try:
-        dt = datetime.fromisoformat(posted_at_str)
-        cutoff = datetime.now(timezone.utc) - timedelta(days=POSTED_DAYS_MAX)
+        dt = read_timestamp(posted_at_str, require_offset=False)
+        now = datetime.now(timezone.utc)
+        cutoff = now - timedelta(days=POSTED_DAYS_MAX)
         if dt.tzinfo is None:
             dt = dt.replace(tzinfo=timezone.utc)
-        return dt >= cutoff
+        return cutoff <= dt <= now
     except (ValueError, TypeError):
         return False
 

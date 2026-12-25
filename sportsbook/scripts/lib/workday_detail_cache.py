@@ -1,4 +1,5 @@
 """Select missing employer descriptions first and verify stored coverage without reading their text."""
+from lib.iso_time import read_timestamp
 import hashlib
 import json
 from datetime import datetime, timedelta, timezone
@@ -52,7 +53,7 @@ def ordered_details(listings, base_url, index):
         ))
         stamp = saved.get("verified") if saved else None
         try:
-            verified = datetime.fromisoformat(stamp.replace("Z", "+00:00")) if stamp else None
+            verified = read_timestamp(stamp) if stamp else None
             recent = verified is not None and now - REFRESH_AGE <= verified <= now
         except (TypeError, ValueError, AttributeError):
             recent = False

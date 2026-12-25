@@ -10,6 +10,15 @@ concurrency:
   group: jobs-ci-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  sportsbook-runtime-time:
+    runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright/python:v1.58.0-jammy
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - run: python -m unittest discover -s tests -p test_cloud_times.py -v
   regression:
     runs-on: ubuntu-latest
     timeout-minutes: 10
