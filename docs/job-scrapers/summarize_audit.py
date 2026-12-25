@@ -17,6 +17,12 @@ def summary(health, queues):
             return len(source[key]) if key in source else "unknown"
         lines.append(f"| {feed} | {len(module['warnings'])} | {count('failed')} | {count('repeated_empty')} | "
                      f"{queue.get('pending', 'unknown')} | {queue.get('unacknowledged_24h', 'unknown')} |")
+    lines += ["", "| Feed | Latest stored listing observation | Latest provider receipt time |", "|---|---|---|"]
+    for feed in ("robotics", "tech", "sports_teams", "sportsbook"):
+        listing = queues[feed].get("last_published_observation") or "unknown"
+        receipt = queues[feed].get("source_window", {}).get("latest_receipt_time") or "unknown"
+        lines.append(f"| {feed} | {listing} | {receipt} |")
+    lines += ["", "These timestamps do not imply complete employer coverage. The sportsbook receipt uses start time."]
     lines += ["", "| Feed | Active | Blank descriptions | Unconfirmed over 24h |", "|---|---:|---:|---:|"]
     for feed in ("robotics", "tech", "sports_teams", "sportsbook"):
         counts = queues[feed].get("coverage", {})
@@ -29,7 +35,7 @@ def summary(health, queues):
     for feed in ("robotics", "tech"):
         counts = queues[feed].get("retention", {})
         lines.append(f"- {feed} | {counts.get('closed_unseen_24h', 'unknown')} closed by age")
-    lines.append("Age-based closure can lower active blank counts during a source failure. Verify fills separately.")
+    lines.append("Age closure is disabled. Any nonzero count requires incident review. Check description fills separately.")
     return "\n".join(lines)
 
 

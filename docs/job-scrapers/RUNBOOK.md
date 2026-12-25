@@ -336,3 +336,11 @@ At the time nothing limited cadence, nothing checked the database before startin
 - **Four sportsbook tests fail** (`test_rebet_*`), and did before these changes. They reach the live Rebet page.
 - **The scheduler's Space read token** is the existing Hugging Face token. A read-only token for just that Space would be tighter.
 - The sportsbook Space's `BUNDLE_MANIFEST.json` no longer matches the deployed files; the Git commit named in each Space commit message is the source of truth.
+
+## 2026-12-25 · Production checks after cutover
+
+Check [scheduler](https://abet-jobs-scheduler.abetscrape.workers.dev/health) for dispatch and [provider evidence](https://abet-jobs-scheduler.abetscrape.workers.dev/jobs-health) for sportsbook coverage. Require a fresh check, a complete 24-source cycle and healthy delivery. A successful fetch alone does not verify the body. The dashboard production VITE_JOBS_HEALTH_URL must match the active endpoint before a guarded build. Earlier abetco watchdog procedures are historical. On this Worker's pinned runtime, reject redirects manually without sending the API key onward.
+
+The audit reports the latest last_seen_at stored on an active job separately from the provider timestamp and scheduler workflow success. Sportsbook and team windows must each have one run ID and distinct providers. For every feed, verify the exact run ID and attempt in evidence-check.yml. Inspect coverage and infrastructure failures independently. A public release contains only complete Workday boards. Check refusal timestamps and job_host_cooldowns before any recovery. A disabled purge stays disabled pending confirmation of historical closures.
+
+Only an authenticated owner can persist a mark. Export local team marks in the original browser and review exact matches on the private dashboard. Do not assume a missing mark means the user has never applied.

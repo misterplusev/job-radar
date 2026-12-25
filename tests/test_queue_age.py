@@ -65,7 +65,7 @@ class QueueProof(unittest.TestCase):
         render = runpy.run_path(str(DOCS / "summarize_audit.py"))["summary"]
         feeds = ("robotics", "tech", "sports_teams", "sportsbook")
         text = render({"modules":[dict(id=f, warnings=[]) for f in feeds]}, {f:{} for f in feeds})
-        self.assertEqual(text.count("unknown"), 30)
+        self.assertEqual(text.count("unknown"), 38)
 
     def test_description_and_observation_are_separate(self):
         coverage = runpy.run_path(str(DOCS / "verify_queues.py"))["coverage"]
@@ -102,3 +102,26 @@ class QueueProof(unittest.TestCase):
         for missing in [(0, []), (101, [{"unseen":"1"}]), (1, [{"unseen":None}])]:
             with self.assertRaises(ValueError):
                 retention("tech", NOW, lambda *args: missing)
+
+
+class PublicationEvidence(unittest.TestCase):
+    def test_cannot_mix_two_provider_runs_with_distinct_names(self):
+        probe = runpy.run_path(str(DOCS / "verify_queues.py"))["source_window"]
+        cfg = dict(id="sportsbook", expected_sources=2, runs_table="job_scrape_runs")
+        one = dict(provider="a", run_id="x", job_count=1, status="success", started_at=NOW.isoformat())
+        def warnings(items):
+            return probe(cfg, NOW, lambda *args:(len(items),items))["warnings"]
+        self.assertFalse(warnings([one, dict(one, provider="b")]))
+        for rows in [[one, dict(one, provider="b",run_id="y")], [one,dict(one, provider="b",run_id=None)],
+                     [one,dict(one,provider="b"),dict(one,provider="c")], [one,dict(one,provider="  A ")]]:
+            self.assertTrue(warnings(rows))
+
+    def test_published_observation_is_not_workflow_completion(self):
+        probe=runpy.run_path(str(DOCS / "verify_queues.py"))["published_observation"]
+        cfg=dict(jobs_table="team_jobs")
+        self.assertIsNone(probe(cfg,NOW,lambda *a:(0,[])))
+        def sample(timestamp):
+            return probe(cfg,NOW,lambda *a:(1,[{"last_seen_at":timestamp.isoformat()}]))
+        self.assertEqual(sample(NOW),NOW.isoformat())
+        with self.assertRaises(ValueError):
+            sample(NOW+timedelta(days=1))

@@ -63,13 +63,19 @@ def source_window(module, now, fetch=read):
     n = module["expected_sources"]
     table = module["runs_table"]
     stamp = "started_at" if module["id"] == "sportsbook" else "created_at"
-    _, rows = fetch(table, {"select": "provider,status,job_count," + stamp, "order": "id.desc"}, 2*n)
+    batch_key = {"sportsbook":"metadata->>run_id", "sports_teams":"run_id"}.get(module["id"])
+    extra = ("," + batch_key) if batch_key else ""
+    _, rows = fetch(table, {"select": "provider,status,job_count," + stamp + extra, "order": "id.desc"}, 2*n)
     latest = rows[:n]
     warnings = []
-    if len({row["provider"] for row in latest}) != n:
+    if batch_key:
+        runs = {str(r.get("run_id") or "").strip() for r in latest}
+        if len(runs) != 1 or "" in runs or (len(rows) > n and str(rows[n].get("run_id")) in runs):
+            warnings.append("unconfirmed_provider_run_id")
+    if len({str(row["provider"] or "").strip().casefold() for row in latest if str(row["provider"] or "").strip()}) != n:
         warnings.append("provider_window_incomplete")
     times = [datetime.fromisoformat(row[stamp].replace("Z","+00:00")) for row in latest]
-    if not times or now-max(times) > timedelta(hours=13) or max(times)-min(times) > timedelta(hours=1):
+    if not times or max(times)>now+timedelta(minutes=1) or now-max(times) > timedelta(hours=13) or max(times)-min(times) > timedelta(hours=1):
         warnings.append("stale_or_mixed_provider_window")
 
     def empty(batch):
@@ -80,7 +86,19 @@ def source_window(module, now, fetch=read):
         warnings.append("unverified_sources")
     if repeated and module["id"] in ("robotics", "tech", "sports_teams"):
         warnings.append("check_empty_employer_board_for_move")
-    return {"latest_rows":len(latest), "failed":failed, "repeated_empty":repeated, "warnings":warnings}
+    return {"latest_receipt_time":max(times).isoformat() if times else None,"latest_rows":len(latest), "failed":failed, "repeated_empty":repeated, "warnings":warnings}
+
+
+def published_observation(module, now, fetch=read):
+    """Most recent observation stored on an active row. Not a clock for workflow completion."""
+    _, rows = fetch(module["jobs_table"], {"is_active":"eq.true", "select":"last_seen_at",
+                          "last_seen_at":"not.is.null", "order":"last_seen_at.desc"}, 1)
+    if not rows:
+        return None
+    observed = datetime.fromisoformat(rows[0]["last_seen_at"].replace("Z", "+00:00"))
+    if observed > now + timedelta(minutes=1):
+        raise ValueError("Future job observation")
+    return observed.isoformat()
 
 
 def coverage(module, now, fetch=read):
@@ -130,6 +148,10 @@ def main(report_only=False):
             source = source_window(modules[feed], now)
         except Exception as exc:
             source = {"warnings": ["provider_read_failed:" + type(exc).__name__]}
+        try:
+            result["last_published_observation"] = published_observation(modules[feed], now)
+        except Exception as exc:
+            result["warnings"].append("published_observation_failed:" + type(exc).__name__)
         try:
             quality = coverage(modules[feed], now)
         except Exception as exc:
