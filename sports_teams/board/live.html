@@ -21,7 +21,7 @@
 <select id="status" aria-label="Status"><option value="active">Active only</option><option value="closed">Closed only</option><option value="all">Active + closed</option></select>
 <select id="sort" aria-label="Sort"><option value="newest">Newest posted first</option><option value="oldest">Oldest posted first</option><option value="company">Team A–Z</option><option value="title">Title A–Z</option><option value="location">Location A–Z</option></select>
 <label>Start with <select id="limit"><option>100</option><option>200</option><option>500</option><option value="all">All</option></select></label>
-<label><input type="checkbox" id="international"> Include international &amp; unspecified locations</label>
+<label><input type="checkbox" id="international" checked> Include international &amp; unspecified locations</label>
 <label><input type="checkbox" id="remote"> Remote only</label>
 <label><input type="checkbox" id="unapplied"> Hide marked applications</label>
 </div>
@@ -32,7 +32,7 @@
 <script type="module">
 import { jobCardMarkup, wireJobDetails, wireCompanyScroll, escapeHTML } from './standalone-ui.mjs';
 import { filterJobs, postedLabel, initialVisibleCount, nextVisibleCount, fetchAllJobRows, safeJobUrl, jobTeams } from './job-board-core.mjs';
-const SB_URL="https://alxgteasytezekyunyjk.supabase.co", SB_ANON="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFseGd0ZWFzeXRlemVreXVueWprIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ5NDg0NzgsImV4cCI6MjA5MDUyNDQ3OH0.jpeiWLBepn1O1BeDFJMaM28iWxwRgMA0zIckit6g4Cc", POLL="hourly";
+const SB_URL="https://alxgteasytezekyunyjk.supabase.co", SB_ANON="sb_publishable_ANO9QUU33XBC7uhDVStcxQ_yJZpCJ3g", POLL="hourly";
 const el=id=>document.getElementById(id);let jobs=[],shown=100,matching=0,observer;
 const marks=()=>{try{return new Set(JSON.parse(localStorage.getItem('abet.team.applications')||'[]'))}catch{return new Set()}};
 function node(tag,text,cls){const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n}
