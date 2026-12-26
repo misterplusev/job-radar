@@ -1,0 +1,73 @@
+name: Robotics coverage replay without delivery
+on:
+  push:
+    branches: [codex/robotics-coverage-replay-20261226]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - name: Fetch existing run artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for id in 51868772381 51945576176; do
+            gh run download "$id" -R misterplusev/job-radar -n job-radar-receipt -D "$RUNNER_TEMP/replay/$id"
+          done
+      - name: Replay with mock transport, no scraper, publisher or live credentials
+        run: |
+          python - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+          from unittest.mock import Mock, patch
+          from tools.record_evidence import to_rows
+          from jobradar import publish
+          from jobradar.robotics_alerts import affected, notify_partial, published_partial
+          from jobradar import robotics_alerts
+          assert not os.getenv("DISCORD_WEBHOOK_JOBS") and not os.getenv("SUPABASE_SERVICE_ROLE_KEY")
+          root = Path(os.environ["RUNNER_TEMP"])/"replay"
+          def load(n):
+              f, = (root/str(n)).rglob("latest_manifest.json")
+              m = json.loads(f.read_text())
+              assert str(m["github_run_id"])==str(n) and published_partial(m)
+              return m,hashlib.sha256(f.read_bytes()).hexdigest()
+          a,ha=load(51868772381)
+          b,hb=load(51945576176)
+          assert affected(a)==affected(b)=={"workday:autostore","workday:rockwellautomation"}
+          previous=to_rows({r["provider"]:r["employer"] for r in a["providers"]},"robotics","51868772381.1")
+          with patch("requests.sessions.Session.request", side_effect=AssertionError("external call")), \
+                  patch.object(publish,"DISCORD_WEBHOOK_JOBS","https://example.invalid"), \
+                  patch.object(publish,"_get",return_value=Mock(status_code=200)) as db, \
+                  patch("requests.post",return_value=Mock(status_code=204)) as out:
+              db.return_value.json.return_value=previous
+              unchanged=notify_partial(b,"https://example.invalid","dummy")
+              assert unchanged=="unchanged" and out.call_count==0
+              params=db.call_args.kwargs["params"]
+              assert params["feed"]=="eq.robotics" and params["limit"]==60
+              for r in previous:
+                  if r["source"]=="workday:autostore":r["collection"]="success"
+              changed=notify_partial(b,"https://example.invalid","dummy")
+              assert changed=="changed" and out.call_count==1
+              msg=out.call_args.kwargs["json"]
+              assert msg["allowed_mentions"]=={"parse":[]} and "@here" not in str(msg)
+          info=dict(prior=ha,latest=hb,providers=len(b["providers"]),failed=sorted(affected(b)),
+                    raw=b["collected_jobs"],upserted=b["publish"]["upserted"],delivered=b["publish"]["delivered"],
+                    repeated_payloads=0,changed_mock_payloads=1,mentions=False,external_posts=0)
+          print('REPLAY_RESULTS',json.dumps(info))
+          Path("results.json").write_text(json.dumps(info))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: notice-replay
+          path: results.json
+          retention-days: 14
