@@ -169,7 +169,14 @@ def _ingest_supabase() -> int:
                                                              if p.source == "amazon"})
         if failures:
             manifest["status"] = "degraded"
-            raise RuntimeError(f"Partial scrape: {len(failures)} failures: " + ", ".join(failures))
+            from jobradar.robotics_alerts import notify_partial, published_partial
+            message = f"Partial scrape: {len(failures)} failures: " + ", ".join(failures)
+            if not published_partial(manifest):
+                raise RuntimeError(message)
+            manifest["error"] = safe_error(message)[:2000]
+            manifest["coverage_notice"] = notify_partial(manifest, url_base, key)
+            print(f"[DEGRADED] {manifest['error']} (coverage notice: {manifest['coverage_notice']})")
+            return 0
         manifest["status"] = "degraded" if manifest["employer_verification"]["held"] else "healthy"
         return 0
     except Exception as exc:

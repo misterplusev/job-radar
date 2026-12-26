@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       scheduler_slot:
-        description: UTC hourly slot assigned by the Cloudflare scheduler
+        description: UTC slot assigned by the Cloudflare scheduler
         required: false
         type: string
       trigger_source:
@@ -147,15 +147,20 @@ jobs:
               lines = [f"### Robotics Job Radar Pipeline ({status})",
                        f"- Providers ok: **{ok}/{total}** | Degraded/blocked: **{len(fails)}** | Publish ok: **{pub_ok}**"]
               for r in fails[:30]:
-                  lines.append(f"- `{r.get('source')}:{r.get('provider_slug')}` ({r.get('status')}): {str(r.get('error') or '')[:120]}")
+                  lines.append(f"- `{r.get('provider', 'unknown')}` ({r.get('status')}): {str(r.get('error') or '')[:120]}")
               with open(summary, "a", encoding="utf-8") as sf:
                   sf.write("\n".join(lines) + "\n")
-          if rc == 0:
-              raise SystemExit(0)
-          if status == "degraded" and pub_ok and (ok / total) >= 0.75:
-              print(f"::warning::Robotics pipeline degraded ({ok}/{total} providers ok, {len(fails)} blocked); verified rows published cleanly.")
-              raise SystemExit(0)
-          raise SystemExit(rc)
+          # A fatal exit must never become success on the strength of an older manifest.
+          if rc:
+              raise SystemExit(rc)
+          if status == "degraded" and fails:
+              from jobradar.robotics_alerts import published_partial
+              if not published_partial(m):
+                  raise SystemExit("Missing robotics publication evidence or coverage below threshold")
+              print(f"::warning::Robotics coverage degraded ({ok}/{total} sources completed). "
+                    f"Publication succeeded. Coverage notice: {m.get('coverage_notice', 'unavailable')}")
+          if status not in ("healthy", "degraded") or not pub_ok:
+              raise SystemExit("Unexpected robotics ingestion status or missing publication")
           PY
       - name: Render dashboard artifact
         if: ${{ !cancelled() }}
