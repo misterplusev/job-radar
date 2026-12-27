@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT))
 from jobradar.employer import observe, verify, host, summary
 
 
-def records(feed, only=None):
+def records(feed, only=None, *, gate=None):
     if feed == 'teams':
         sys.path.insert(0, str(ROOT / 'sports_teams'))
         import live_refresh as teams
@@ -20,7 +20,7 @@ def records(feed, only=None):
             sources = {k:sources[k] for k in only}
         def read(item):
             key, config = item
-            r = teams.fetch_source(config)
+            r = teams.fetch_source(config, gate=gate)
             return key, r['rows'], r['status'], r.get('confirmed_empty', False)
         with ThreadPoolExecutor(max_workers=teams.MAX_WORKERS) as pool:
             yield from pool.map(read, sources.items())
@@ -49,12 +49,14 @@ def proof(feed):
     only = list(dict.fromkeys(v.strip() for v in chosen.split(',') if v.strip())) if chosen else None
     if chosen and (feed != 'teams' or not only):
         raise ValueError('Invalid team recheck')
-    snapshots = observe(feed, only=only)
+    from jobradar.host_policy import TeamworkGate
+    gate = TeamworkGate() if feed == "teams" else None
+    snapshots = observe(feed, only=only, gate=gate)
     report = {k: dict(verify(k,snapshots,[],False), collection='not_observed') for k,v in snapshots.items()}
     out = ROOT / ('employer-' + feed + '.json')
     out.write_text(json.dumps(report, indent=2))
     seen = set()
-    for key, rows, state, empty in records(feed,only):
+    for key, rows, state, empty in records(feed,only,gate=gate):
         if key in seen or key not in snapshots:
             raise ValueError('Unexpected route ' + key)
         seen.add(key)

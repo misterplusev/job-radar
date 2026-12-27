@@ -22,6 +22,7 @@ from pathlib import Path
 
 # Support the existing sports_teams working directory and its standalone tests.
 sys.path.append(str(Path(__file__).resolve().parents[1]))
+from jobradar.host_policy import TeamworkGate, HostDeferred, is_teamwork
 from jobradar.workday_http import WorkdayHTTP, is_workday_read, retry_after_seconds
 
 from providers.base import ConfirmedEmpty
@@ -40,9 +41,9 @@ SOURCE_ALIASES = {
 
 
 class BoundedSession(requests.Session):
-    _teamwork_lock = threading.Lock()
-    _teamwork_last_request = 0.0
-    def __init__(self, source="sports_teams"):
+    def __init__(self, source="sports_teams", *, gate=None, stage="listing"):
+        self.gate = gate or TeamworkGate()
+        self.stage, self.source = stage, source
         super().__init__()
         self.started = time.monotonic()
         self.calls = 0
@@ -67,6 +68,8 @@ class BoundedSession(requests.Session):
                 if not retryable or attempt == 2:
                     raise
             else:
+                if is_teamwork(url) and response.status_code == 429:
+                    return response
                 if not retryable or response.status_code not in (429, 500, 502, 503, 504) or attempt == 2:
                     return response
                 if str(response.headers.get("CF-Mitigated", "")).lower() == "challenge":
@@ -82,13 +85,10 @@ class BoundedSession(requests.Session):
         remaining = SOURCE_SECONDS - (time.monotonic() - self.started)
         if self.calls > MAX_REQUESTS or remaining <= 0:
             raise TimeoutError('source request/time budget exceeded')
-        if 'teamworkonline.com' in urlsplit(url).netloc:
-            # One host-wide request every two seconds across all workers.
-            with self._teamwork_lock:
-                wait = 2.0 - (time.monotonic() - type(self)._teamwork_last_request)
-                if wait > 0:
-                    time.sleep(wait)
-                type(self)._teamwork_last_request = time.monotonic()
+        return self.gate.request(url, self.stage, lambda: self._send_once(method, url, **kwargs),
+                                 deadline=self.started + SOURCE_SECONDS, source=self.source)
+
+    def _send_once(self, method, url, **kwargs):
         remaining = SOURCE_SECONDS - (time.monotonic() - self.started)
         if remaining <= 0:
             raise TimeoutError('source request/time budget exceeded')
@@ -222,12 +222,12 @@ def retired_replacements(pt):
             for route in team.get('retired_routes',[]) if route.get('status')=='retired'}
 
 
-def fetch_source(source):
+def fetch_source(source, *, gate=None):
     start = time.monotonic()
     try:
         observed_at = None
         confirmed_empty = False
-        with BoundedSession(source["key"]) as client:
+        with BoundedSession(source["key"], gate=gate) as client:
             kind = source['kind']
             if kind in official_ats.SCRAPERS:
                 jobs=official_ats.SCRAPERS[kind](source,client)
@@ -335,26 +335,45 @@ def fetch_source(source):
                 'observed_at': observed_at, 'duration_ms': int((time.monotonic() - start) * 1000),
                 'error': None, 'confirmed_empty': confirmed_empty}
     except Exception as exc:
-        return {'source': source, 'rows': [], 'status': 'error', 'observed_at': datetime.now(timezone.utc).isoformat(),
-                'duration_ms': int((time.monotonic() - start) * 1000), 'error': f'{type(exc).__name__}: {exc}'[:500]}
+        response = getattr(exc, "response", None)
+        status = getattr(response, "status_code", None)
+        transport = {"attempted": True, "stage": "listing", "decision": "error"}
+        if isinstance(exc, HostDeferred):
+            transport = exc.receipt
+        elif status is not None:
+            transport.update(cause_http=status, host=urlsplit(getattr(response, "url", "") or "").hostname,
+                             decision="refused" if status in (403,429) else "http_error")
+        elif isinstance(exc, requests.ConnectionError):
+            transport["decision"] = "dns" if "NameResolutionError" in str(exc) else "connection"
+        elif "previous employer retry deadline" in str(exc):
+            transport.update(decision="deferred", attempted=False)
+        message = f"{type(exc).__name__}: {exc}"[:500]
+        if status is not None or isinstance(exc, requests.RequestException):
+            message = f"{type(exc).__name__}: {transport['decision']} HTTP {status or 'unknown'}"
+        return {"source": source, "rows": [], "status": "error", "confirmed_empty": False,
+                "observed_at": datetime.now(timezone.utc).isoformat(), "transport": transport,
+                "duration_ms": int((time.monotonic() - start) * 1000), "error": message}
 
 
-def collect(pt):
+def collect(pt, *, gate=None):
     from jobradar import employer
     sources = build_sources(pt)
-    observations = employer.observe("teams")
+    gate = gate or TeamworkGate()
+    observations = employer.observe("teams", gate=gate)
     checks = {}
     discovery=[{'mode':'organization_careers_registry','sources':len(sources),'status':'success'}]
     print(f'[SOURCES] {len(sources)} registered organization career boards',flush=True)
     with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
         results=[]
-        futures=[pool.submit(fetch_source,s) for s in sources.values()]
+        futures=[pool.submit(fetch_source,s,gate=gate) for s in sources.values()]
         for future in as_completed(futures):
             result=future.result()
             key=result["source"]["key"]
             check = employer.verify(key, observations, result["rows"], result["status"] == "success",
                                     empty=result.get("confirmed_empty") is True,
                                     native=result["source"]["kind"] == "official_links")
+            if "transport" in result:
+                check["transport"] = result["transport"]
             check['collection']=result['status']
             check['checked_at']=result.get('observed_at')
             result["employer"] = checks[key] = check

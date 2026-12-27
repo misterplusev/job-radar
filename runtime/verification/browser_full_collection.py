@@ -9,6 +9,23 @@ from urllib.parse import urlsplit
 
 class IncompleteListing(RuntimeError):pass
 
+
+def refused(item, phase, status, retry_after=None, challenge=False, offset=None):
+    # The hosted job invokes this file by path, outside the package.
+    import sys
+    root = str(Path(__file__).resolve().parents[2])
+    if root not in sys.path:
+        sys.path.insert(0, root)
+    from jobradar.workday_cooldown import refusal_deadline
+    kind = "access_challenge" if challenge else "access_refused"
+    when = time.time()
+    item.update(failure_class=kind, refusal_phase=phase, refused_at=when,
+                retry_after=retry_after,
+                retry_not_before=refusal_deadline(retry_after, kind, when))
+    if phase == "listing":
+        item.update(listing_status=status, listing_offset=offset)
+
+
 class Listing:
     def __init__(self):self.total=None;self.rows=[];self.paths=set();self.pages=0;self.skipped=0;self.skipped_rows=[]
     @property
@@ -115,12 +132,19 @@ def main():
                     report['sources'].append(item)
                     continue
                 if source['host'] in blocked:
-                    item['error']='Host challenge observed earlier in this session; no repeat requests';report['sources'].append(item);continue
+                    cause = next(e for e in report['sources'] if e['host'] == source['host'] and e.get('refused_at'))
+                    item.update(failure_class='cooldown', cause_source=cause['id'],
+                                retry_not_before=cause['retry_not_before'],
+                                error='Host held after earlier refusal in this run')
+                    report['sources'].append(item)
+                    continue
                 endpoint=f"/wday/cxs/{source['tenant']}/{source['site']}/jobs"
                 def capture(response):
                     if urlsplit(response.url).netloc==source['host'] and urlsplit(response.url).path==endpoint and response.request.method=='POST':
                         record={'status':response.status,'retry_after':response.headers.get('retry-after'),'challenge':response.headers.get('cf-mitigated')=='challenge'}
-                        try:record.update(data=response.json(),offset=response.request.post_data_json.get('offset'))
+                        try:
+                            record['offset'] = response.request.post_data_json.get('offset')
+                            record['data'] = response.json()
                         except Exception:record['error']='Non-JSON listing response'
                         responses.append(record)
                 def next_response(cursor):
@@ -132,13 +156,12 @@ def main():
                             item['failure_class']='service_interruption'
                             raise IncompleteListing('Workday service interruption, no inventory established')
                         if challenged(body):
-                            item['failure_class']='access_challenge'
+                            refused(item, 'page', None, challenge=True)
                             blocked.add(source['host']);raise IncompleteListing('Browser security challenge; no interaction or retry')
                     if len(responses)<=cursor:raise IncompleteListing('No native listing response before deadline')
                     record=responses[cursor]
                     if record['status'] in (403,429) or record['challenge']:
-                        item['failure_class']='access_refused'
-                        item['retry_after']=record.get('retry_after')
+                        refused(item, 'listing', record['status'], record.get('retry_after'), record['challenge'], record.get('offset'))
                         blocked.add(source['host'])
                         raise IncompleteListing('Official listing refused access; no interaction or retry')
                     if record['status']!=200 or record.get('error'):raise IncompleteListing(f"Native listing HTTP{record['status']} or invalid JSON")
@@ -148,10 +171,10 @@ def main():
                     if time.monotonic()>deadline or requests_count[0]>=2000:raise IncompleteListing('Global budget exhausted')
                     response=page.goto(source['url'],wait_until='domcontentloaded',timeout=35000)
                     item['page_status']=response.status if response else None
-                    if response and response.status in (403,429):
+                    if response and (response.status in (403,429) or response.headers.get('cf-mitigated') == 'challenge'):
                         blocked.add(source['host'])
-                        item['failure_class']='access_refused'
-                        item['retry_after']=response.headers.get('retry-after')
+                        refused(item, 'page', response.status, response.headers.get('retry-after'),
+                                challenge=response.headers.get('cf-mitigated') == 'challenge')
                         raise IncompleteListing(f'Official board returned HTTP {response.status}, no retry')
                     if response and response.status >= 400:
                         item['failure_class']='page_error'

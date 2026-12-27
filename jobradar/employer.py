@@ -186,7 +186,7 @@ def parse_page(html, url):
     return links
 
 
-def request_page(url):
+def request_page(url, *, gate=None):
     """Only fetch operator-registered HTTPS pages. Record external redirects without following."""
     current = url
     start = time.monotonic()
@@ -196,8 +196,11 @@ def request_page(url):
             p = urlsplit(current)
             if p.scheme != 'https' or p.username or p.password or p.port not in (None, 443) or host(current) != host(url):
                 return 'unapproved_redirect', set()
-            with session.get(current, timeout=(4, 9), allow_redirects=False, stream=True,
-                             headers={'User-Agent': 'JobRadar/1.0 (public careers verification)'}) as r:
+            def send():
+                return session.get(current, timeout=(4, 9), allow_redirects=False, stream=True,
+                             headers={'User-Agent': 'JobRadar/1.0 (public careers verification)'})
+            response = gate.request(current, "verification", send, deadline=start + 18) if gate else send()
+            with response as r:
                 if r.is_redirect:
                     target = urljoin(current, r.headers['Location'])
                     if host(target) != host(url):
@@ -220,7 +223,7 @@ def request_page(url):
     return 'redirect_limit', set()
 
 
-def observe(feed, reader=request_page, *, only=None):
+def observe(feed, reader=request_page, *, only=None, gate=None):
     mapping = routes(feed)
     if only is not None:
         if not only or not set(only) <= mapping.keys():
@@ -235,7 +238,8 @@ def observe(feed, reader=request_page, *, only=None):
             if domain in blocked:
                 return 'host_deferred', set()
             try:
-                state, links = reader(page)
+                state, links = (reader(page, gate=gate) if gate and reader is request_page
+                                else reader(page))
                 if state in ('http_429','http_403','challenge_or_soft_error'):
                     blocked.add(domain)
                 return state, links

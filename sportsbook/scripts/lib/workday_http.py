@@ -167,7 +167,7 @@ class WorkdayHTTP:
         host = parsed.hostname.lower()
         persistent = os.environ.get("JOBRADAR_RETRY_DIR")
         if persistent:
-            from .workday_cooldown import retry_at, record
+            from .workday_cooldown import retry_at, record, refusal_deadline
             if retry_at(host):
                 raise WorkdayDeferred(f"{host}: previous employer retry deadline is still active")
         with _HOSTS_LOCK:
@@ -180,6 +180,9 @@ class WorkdayHTTP:
             retry = False
             reason = ""
             with state["lock"]:
+                # A sibling reader may have recorded a refusal while this call queued.
+                if persistent and retry_at(host):
+                    raise WorkdayDeferred(f"{host}: previous employer retry deadline is still active")
                 wait = max(0.0, state["next"] - self.clock(), state["cooldown"] - self.clock())
                 if self.clock() + wait + 1 >= self.deadline:
                     self.logger({**base, "decision": "deferred", "wait_seconds": round(wait, 3),
@@ -212,10 +215,20 @@ class WorkdayHTTP:
                 elapsed = self.clock() - started
                 headers = getattr(response, "headers", {}) or {}
                 retry_after = retry_after_seconds(headers.get("Retry-After"))
-                if persistent and (status in (403,429) or str(headers.get("CF-Mitigated","")).lower()=="challenge"):
-                    record(host, headers.get("Retry-After"), f"HTTP {status}")
-                    state["cooldown"] = max(state["cooldown"], self.clock()+max(3600,retry_after or 0))
-                    self.logger({**base, "status":status, "decision":"deferred","reason":"employer refusal"})
+                challenge = str(headers.get("CF-Mitigated", "")).lower() == "challenge"
+                if not challenge and status in (403, 429) and "html" in str(headers.get("Content-Type", "")).lower():
+                    readable = _clean(getattr(response, "content", b"")[:65536].decode("utf-8", "replace"), 2000).lower()
+                    challenge = "security check" in readable and "enable javascript and cookies" in readable
+                if persistent and (status in (403, 429) or challenge):
+                    kind = "access_challenge" if challenge else "access_refused"
+                    wall = time.time()
+                    until = refusal_deadline(headers.get("Retry-After"), kind, wall)
+                    record(host, None, kind, until=until)
+                    state["cooldown"] = max(state["cooldown"], self.clock() + until - wall)
+                    self.logger({**base, "status": status, "decision": kind, "retryable": False,
+                                 "retry_not_before": datetime.fromtimestamp(until, timezone.utc).isoformat()})
+                    if challenge:
+                        raise WorkdayChallenge(f"{host}: challenge, retry held")
                     raise WorkdayDeferred(f"{host}: HTTP {status} refused, retry held")
                 if status == 429 and retry_after is not None:
                     state["cooldown"] = max(state["cooldown"], self.clock() + retry_after)
@@ -230,10 +243,6 @@ class WorkdayHTTP:
                     raw = getattr(response, "content", b"")[:65536]
                     fields.update(response_excerpt=_clean(raw.decode("utf-8", "replace")),
                                   response_prefix_sha256=hashlib.sha256(raw).hexdigest())
-            challenge = str(headers.get("CF-Mitigated", "")).lower() == "challenge"
-            if not challenge and status in (403, 429) and "html" in str(headers.get("Content-Type", "")).lower():
-                readable = _clean(getattr(response, "content", b"")[:65536].decode("utf-8", "replace"), 2000).lower()
-                challenge = "security check" in readable and "enable javascript and cookies" in readable
             if challenge:
                 with state["lock"]:
                     state["cooldown"] = max(state["cooldown"], self.clock() + 86400)

@@ -233,13 +233,13 @@ jobs:
             if fails:
               lines.append("\n| Team | League | Status | Reason |")
               lines.append("|---|---|---|---|")
-              for p in fails[:40]:
+              for p in fails:
                 s=p.get('source') or {}
                 lines.append(f"| {s.get('team','?')} | {s.get('league','')} | {p.get('status')} | {str(p.get('error') or '')[:100]} |")
             with open(summary,'a',encoding='utf-8') as f:
               f.write("\n".join(lines)+"\n")
           if fails:
-            print(f"::warning::Sports teams degraded: {len(fails)}/{totals.get('providers',0)} sources blocked/empty while {totals.get('active_jobs',0)} verified jobs published")
+            print(f"::warning::Sports teams degraded: {len(fails)}/{totals.get('providers',0)} sources blocked/empty while {totals.get('observed_active',0)} observed active, {totals.get('retained_active',0)} retained, {totals.get('deferred',0)} deferred sources")
           if m['career_link_audit_status']!='verified':raise SystemExit('Career-link audit incomplete, see coverage.json')
           if '${{ steps.delivery.outcome }}'!='success':raise SystemExit('Delivery incomplete; unsent jobs remain queued')
           prov_total=max(1,int(totals.get('providers') or 0))

@@ -13,11 +13,21 @@ def deadline(raw,now=None):
         pass
     return now+3600
 
-def record(host,raw,reason):
+def refusal_deadline(raw, reason, now=None):
+    now = time.time() if now is None else now
+    minimum = 86400 if reason == "access_challenge" else 3600
+    return max(now + minimum, deadline(raw, now))
+
+
+def record(host,raw,reason,*,until=None):
     root=os.getenv('JOBRADAR_RETRY_DIR')
     if not root or not re.fullmatch(r'[a-z0-9.-]+\.(myworkdayjobs|myworkdaysite)\.com',host):return
     dest=Path(root);dest.mkdir(exist_ok=True,parents=True)
-    item={'host':host,'until':deadline(raw),'reason':str(reason)[:40]}
+    if until is None:
+        until = refusal_deadline(raw, reason)
+    if not isinstance(until, (int, float)) or not 0 < until <= 253402300799:
+        raise ValueError("Invalid absolute retry deadline")
+    item={'host':host,'until':until,'reason':str(reason)[:40]}
     f=dest/(uuid.uuid4().hex+'.pending')
     f.write_text(json.dumps(item));f.replace(f.with_suffix('.json'))
 

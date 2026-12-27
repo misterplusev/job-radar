@@ -74,7 +74,13 @@ def board_detail(host, tenant, site):
         return None
     try:
         key = host + "/" + tenant + "/" + site
-        data = bundle["boards"][key]
+        boards = bundle.get("boards")
+        if not isinstance(boards, dict):
+            raise ValueError("missing board map")
+        if key not in boards:
+            print(f"[WORKDAY_SNAPSHOT] {host}/{site} missing in verified release", flush=True)
+            return None
+        data = boards[key]
         if not isinstance(data, dict):
             raise ValueError("invalid board")
         stamp = data.get("observed_at", bundle["observed_at"])
@@ -83,6 +89,7 @@ def board_detail(host, tenant, site):
             raise ValueError("invalid board time")
         age = (datetime.now(timezone.utc) - observed).total_seconds()
         if age < -60 or age > 3 * 3600:
+            print(f"[WORKDAY_SNAPSHOT] {host}/{site} outside observation window", flush=True)
             return None
         if __package__:
             from .workday_identity import validate_board

@@ -46,7 +46,8 @@ def preflight_hosts(items, now):
         end = read_timestamp(row['retry_not_before']).timestamp()
         if end > now:
             held.add(host)
-        elif row.get('reason') == 'access_refused' and now-end < 24*3600:
+        elif (str(row.get('reason') or '').strip().casefold() in
+              {'access_refused', 'http 403', 'http 429'} and now-end < 24*3600):
             native.add(host)
     return dict(held=sorted(held), native=sorted(native-held))
 
@@ -82,7 +83,9 @@ def main():
             doc=json.loads(path.read_text(encoding='utf-8-sig'))
             for e in doc.get('sources',[]):
                 if e.get('failure_class') in ('access_challenge','access_refused'):
-                    record(e['host'],e.get('retry_after'),e['failure_class'])
+                    # Both imports must replay the original UTC deadline unchanged.
+                    record(e['host'], e.get('retry_after'), e['failure_class'],
+                           until=e.get('retry_not_before'))
         if mode=='refusals':
             persist(root)
             return

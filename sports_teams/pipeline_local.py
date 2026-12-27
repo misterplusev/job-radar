@@ -278,7 +278,8 @@ def main():
     # machine stop switch continues to govern agents/browsers and publishing.
     import live_refresh
     prior_urls={r[0] for r in con.execute('select url from team_jobs')}
-    results, discovery = live_refresh.collect(pt)
+    gate = live_refresh.TeamworkGate()
+    results, discovery = live_refresh.collect(pt, gate=gate)
     new, updated, closed = live_refresh.apply_results(con, results, sys.modules[__name__],
                                                     live_refresh.retired_replacements(pt),
                                                     registered_sources=set(live_refresh.build_sources(pt)))
@@ -306,7 +307,7 @@ def main():
     write_outputs(snapshot(con))
     print('[DETAILS] Starting cached description enrichment',flush=True)
     import enrichment
-    details = enrichment.enrich(con, limit=args.detail_limit)
+    details = enrichment.enrich(con, limit=args.detail_limit, gate=gate)
     if cloud:
         print('Persisted cloud rows:', cloud.persist(con,results,run_id,args.trigger), flush=True)
     audit = {'checked_at': now(), 'discovery': discovery, 'details':details,
@@ -315,6 +316,9 @@ def main():
     audit_path.write_text(json.dumps(audit, indent=2), encoding='utf-8')
     jobs = snapshot(con)
     payload = write_outputs(jobs)
+    observed_urls = {row["url"] for result in results if result["status"] == "success" for row in result["rows"]}
+    active_urls = {j["url"] for j in jobs}
+    deferred = sum(x.get("transport", {}).get("decision") == "deferred" for x in results)
     failed = sum(r['status'] != 'success' for r in results)
     import coverage_report
     coverage=coverage_report.build(results)
@@ -327,7 +331,9 @@ def main():
         'career_link_audit_status':'verified' if coverage_verified else 'partial',
         'team_coverage':coverage['summary'],
         'providers':audit['sources'],'discovery':discovery,'details':details,
-        'totals':{'providers':len(results),'successful':len(results)-failed,'failed':failed,'active_jobs':len(jobs),'new':new,'updated':updated,'closed':closed,
+        'totals':{'providers':len(results),'successful':len(results)-failed,'failed':failed,'active_jobs':len(jobs),
+                  'observed_active':len(active_urls & observed_urls),'retained_active':len(active_urls - observed_urls),
+                  'deferred':deferred,'new':new,'updated':updated,'closed':closed,
                   # All sources, including unsupported detail portals outside details.missing_descriptions.
                   # The status above is about listings and delivery; this count sits beside it on the board.
                   **description_totals(jobs)},

@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 
 from bs4 import BeautifulSoup
 
-from live_refresh import BoundedSession
+from live_refresh import BoundedSession, HostDeferred
 from jobradar.workday_http import WorkdayChallenge, WorkdayDeferred
 from providers.teamwork import UA
 from teamwork_evidence import record_missing
@@ -36,8 +36,8 @@ def jsonld_job(page):
     return {}
 
 
-def fetch_detail(row):
-    with BoundedSession() as client:
+def fetch_detail(row, *, gate=None):
+    with BoundedSession(gate=gate, stage="detail") as client:
         url = row['url']
         p = urlsplit(url)
         if row.get('platform') in public_details.HOSTS:
@@ -78,7 +78,7 @@ def fetch_detail(row):
                 'salary': json.dumps(salary, ensure_ascii=False) if salary else None}
 
 
-def enrich(con, limit=250, seconds=900):
+def enrich(con, limit=250, seconds=900, *, gate=None):
     con.row_factory = __import__('sqlite3').Row
     cols = {r[1] for r in con.execute('pragma table_info(team_jobs)')}
     for name in ('salary', 'detail_status', 'detail_checked_at'):
@@ -113,7 +113,7 @@ def enrich(con, limit=250, seconds=900):
             continue
         stamp = datetime.now(timezone.utc).isoformat()
         try:
-            detail = fetch_detail(row)
+            detail = fetch_detail(row, gate=gate) if gate is not None else fetch_detail(row)
             if len(detail['description'] or '') < 80:
                 raise ValueError('incomplete description')
             con.execute('''update team_jobs set description=?,posted_at=coalesce(?,posted_at),
@@ -121,6 +121,9 @@ def enrich(con, limit=250, seconds=900):
                 (detail['description'],detail['posted_at'],detail['salary'],stamp,row['id']))
             failures[parts.hostname] = 0
             counts['success'] += 1
+        except HostDeferred:
+            counts["deferred_this_run"] += 1
+            continue
         except Exception as exc:
             # Preserve known details and active state on a detail-page failure.
             code = getattr(getattr(exc, 'response', None), 'status_code', None)
