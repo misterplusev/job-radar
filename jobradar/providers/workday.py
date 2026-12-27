@@ -103,9 +103,17 @@ class WorkdayProvider(Provider):
                             posted_at=posted_from_relative(row.get("postedOn"), observed_at)) for row in rows]
             snapshot = None
         if self.slug=="bostondynamics" and os.environ.get("BOSTON_EMPLOYER_SEARCH")=="1":
-            from .boston_careers import collect
-            with requests.Session() as session:
-                return collect(run_id,session)
+            from .boston_careers import collect, CorporateIndexUnavailable
+            try:
+                with requests.Session() as session:
+                    return collect(run_id,session)
+            except CorporateIndexUnavailable:
+                # Only a production reader with the persistent retry state may
+                # consult our independently registered employer board. Do not
+                # adopt new destinations or infer absence from an HTML shell.
+                if not os.environ.get("JOBRADAR_RETRY_DIR") or not os.path.isfile(os.path.join(os.environ["JOBRADAR_RETRY_DIR"], "previous.json")):
+                    raise
+                run_id += ":board_only"
         jobs: List[Job] = []
         seen = set()
         offset = 0
@@ -158,6 +166,8 @@ class WorkdayProvider(Provider):
                 break
         else:
             raise RuntimeError("Workday pagination safety limit reached; incomplete observation")
+        if self.slug == "bostondynamics" and run_id.endswith(":board_only") and not jobs:
+            raise ValueError("No independent confirmation for empty Boston board")
         if len(seen) != expected_total:
             raise ValueError("Workday unique listing count mismatch")
         return jobs

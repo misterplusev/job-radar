@@ -12,9 +12,17 @@ LINK = "https://bostondynamics.wd1.myworkdayjobs.com/Boston_Dynamics"
 SIZE = 20
 
 
-def pages(markup):
+class CorporateIndexUnavailable(ValueError):
+    """The initial public response has no recognizable careers markup."""
+
+
+def pages(markup, *, initial=False):
     soup = BeautifulSoup(markup, "html.parser")
     labels = soup.select(".Careers-pagination__mobile")
+    if initial and not labels and not soup.select('[class*="Careers-"], a[href*="myworkdayjobs.com"]'):
+        if re.search(r"captcha|access denied|request blocked|cf-chl-|attention required|just a moment|challenge-platform|verify you are human|too many requests", markup, re.I):
+            raise ValueError("Corporate access refusal")
+        raise CorporateIndexUnavailable("No corporate job index in initial response")
     match = re.fullmatch(r"Page 1 of (\d+)",clean_ws(labels[0].get_text(" ",strip=True))) if len(labels)==1 else None
     if not match or not 1 <= int(match[1]) <= 20:
         raise ValueError("Missing or over-budget employer page count")
@@ -53,7 +61,7 @@ def collect(run_id, session, sleep=time.sleep):
         if r.status_code != 200:
             raise ValueError("Employer search redirected")
         return r.text
-    total = pages(search("filteringPagination"))
+    total = pages(search("filteringPagination"), initial=True)
     seen, jobs = set(), []
     for n in range(1,total+1):
         batch = parse(search("filteringCareers",n), n==total)

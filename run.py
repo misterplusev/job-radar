@@ -110,6 +110,12 @@ def _ingest_supabase() -> int:
                     receipt.update(listing_origin="bostondynamics.com/careers",closure_authority=False,
                                    detail_note="Complete corporate search. Workday inventory and details unverified.")
                     print(f"[BOSTON] {len(jobs)} official corporate listings. No Workday closure authority.")
+                if (label=="workday:bostondynamics" and jobs and
+                        all(job.run_id.endswith(":board_only") for job in jobs)):
+                    listing_only.add(("workday","bostondynamics"))
+                    receipt.update(listing_origin="registered_workday_board",closure_authority=False,
+                                   detail_note="Corporate index unavailable. Board listings only. Hold closures.")
+                    print(f"[BOSTON] {len(jobs)} registered board listings. Corporate index unavailable.")
                 corporate = receipt.get("closure_authority") is False
                 check = employer.verify(label, observations, jobs, not unresolved,
                                         native=provider.source == "teamtailor",
