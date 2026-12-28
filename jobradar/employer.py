@@ -260,9 +260,23 @@ def observe(feed, reader=request_page, *, only=None, gate=None):
                 extra = f'{len(xml)} job IDs'
         return state, links, stamp, extra
 
-    urls = sorted({page for rows in mapping.values() for page, _ in rows}, key=lambda u: (hashlib.sha256(u.encode()).digest(), u))
+    # A direct TeamWork portal is the inventory itself, not a separate
+    # endorsement. Read it once via the normal club listing reader. Do not
+    # infer independent verification or closure authority from that same GET.
+    self_boards = set()
+    if feed == "teams" and gate is not None and reader is request_page:
+        from .host_policy import is_teamwork
+        owners = defaultdict(set)
+        for key, pairs in mapping.items():
+            for page, board in pairs:
+                if key.startswith("tw:") and is_teamwork(page):
+                    owners[page].add(board)
+        self_boards = {page for page, boards in owners.items() if boards == {page}}
+    urls = sorted({page for rows in mapping.values() for page, _ in rows} - self_boards, key=lambda u: (hashlib.sha256(u.encode()).digest(), u))
     with ThreadPoolExecutor(max_workers=6) as pool:
         pages = dict(zip(urls, pool.map(read_registered, urls)))
+    for page in self_boards:
+        pages[page] = ('same_as_listing', set(), None, 'unused')
     return {key: [(page, board, *pages[page]) for page, board in rows] for key, rows in mapping.items()}
 
 

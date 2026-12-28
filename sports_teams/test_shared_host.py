@@ -15,3 +15,34 @@ class SharedGateTests(unittest.TestCase):
         self.assertFalse(result["transport"]["attempted"])
         self.assertFalse(result["confirmed_empty"])
         self.assertFalse(may_close(result))
+
+    def test_single_portal_does_not_consume_employer_request(self):
+        from jobradar import employer
+        portal="https://www.teamworkonline.com/basketball-jobs/demo"
+        club="https://example.org/careers"
+        rows={"tw:demo": {(portal,portal)}, "tw:other": {(club, portal)}}
+        with patch.object(employer,"routes",return_value=rows), \
+             patch("requests.Session.get") as get, patch("jobradar.employer.time.sleep"):
+            get.return_value.__enter__.return_value.status_code=403
+            get.return_value.__enter__.return_value.is_redirect=False
+            obs=employer.observe("teams",gate=TeamworkGate())
+        self.assertEqual([call.args[0] for call in get.call_args_list],[club])
+        self.assertEqual(obs["tw:demo"][0][2],"same_as_listing")
+        self.assertFalse(employer.verify("tw:demo",obs,[{"url":portal+"/role-1234567"}],True)["closure_authority"])
+
+    def test_soft_challenge_is_one_attempt_then_40_deferrals(self):
+        import requests
+        gate=TeamworkGate()
+        response=requests.Response()
+        response.status_code=200
+        response.url="https://www.teamworkonline.com/club-0"
+        response._content=b"<html><title>Just a moment...</title></html>"
+        response._content_consumed=True
+        with patch("requests.Session.request",return_value=response) as send:
+            results=[fetch_source(dict(kind="teamworkonline",key=f"tw:club-{i}",path=f"club-{i}",
+                                       league="NBA",team="Fixture"),gate=gate) for i in range(41)]
+        self.assertEqual(send.call_count,1)
+        self.assertEqual(results[0]["transport"]["decision"],"challenge")
+        self.assertEqual(sum(r["transport"]["attempted"] for r in results),1)
+        self.assertTrue(all(r["transport"]["decision"]=="deferred" for r in results[1:]))
+        self.assertFalse(any(may_close(r) for r in results))

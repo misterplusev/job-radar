@@ -42,6 +42,15 @@ class TeamworkGate:
             response = send()
             code = response.status_code
             challenged = str(response.headers.get("CF-Mitigated", "")).lower() == "challenge"
+            # A soft denial can also be a 200 challenge page. Inspect only
+            # buffered listing bodies, never drain an unrelated stream.
+            if not challenged and stage == "listing" and code == 200:
+                import re
+                body = getattr(response, "content", b"")
+                if isinstance(body, bytes):
+                    challenged = bool(re.search(
+                        br'<title[^>]*>\s*(?:Just a moment|Access denied|Attention required|Robot Check)|id=["\x27]challenge-form["\x27]',
+                        body[:65536], re.I))
             if challenged or code in (403, 429):
                 retry = retry_after_seconds(response.headers.get("Retry-After"))
                 now = time()
