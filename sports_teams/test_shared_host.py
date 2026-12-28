@@ -52,7 +52,7 @@ class SharedGateTests(unittest.TestCase):
         keys=employer.routes("teams")
         self.assertEqual(len(keys),152)
         portal="https://careers.delawarenorth.com/bruins-jobs/"
-        self.assertEqual(keys["official:bruins"],{(portal,portal)})
+        self.assertEqual(keys["official:bruins"],[(portal,portal)])
         self.assertEqual(sum(k.startswith("tw:") for k in keys),41)
         with patch("requests.Session.get") as get:
             obs=employer.observe("teams",gate=TeamworkGate(),only=["official:bruins"])
