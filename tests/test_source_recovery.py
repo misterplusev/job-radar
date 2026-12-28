@@ -53,7 +53,7 @@ class Recovery(unittest.TestCase):
     def test_deadline_replay_and_legacy_rows(self):
         now = time.time()
         host = "team.wd1.myworkdayjobs.com"
-        for reason in ["HTTP 429", "HTTP 403", "access_refused"]:
+        for reason in ["HTTP 429", "HTTP 403", "access_refused", "access_challenge"]:
             row = dict(host=host, retry_not_before=datetime.fromtimestamp(now-1, timezone.utc).isoformat(), reason=reason)
             self.assertEqual(preflight_hosts([row], now)["native"], [host])
         item = {}

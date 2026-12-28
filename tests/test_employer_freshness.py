@@ -68,7 +68,9 @@ class Decisions(unittest.TestCase):
         a,b,c = [r["host"] for r in ROBOT]
         plan = preflight_hosts([entry(a, 30), entry(b,-30),entry(c,-86401)], t)
         self.assertEqual(plan, dict(held=[a], native=[b]))
-        self.assertEqual(preflight_hosts([entry(a,-60,"access_challenge")], t)["native"], [])
+        self.assertEqual(preflight_hosts([entry(a,-60,"access_challenge")], t)["native"], [a])
+        self.assertEqual(preflight_hosts([entry(a,1,"access_challenge")], t), dict(held=[a],native=[]))
+        self.assertEqual(preflight_hosts([entry(a,-86401,"access_challenge")], t), dict(held=[],native=[]))
         with tempfile.TemporaryDirectory() as d:
             for minutes, allowed in [("150",[c]),("0",[b,c])]:
                 output=Path(d)/minutes

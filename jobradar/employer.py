@@ -269,7 +269,7 @@ def observe(feed, reader=request_page, *, only=None, gate=None):
         owners = defaultdict(set)
         for key, pairs in mapping.items():
             for page, board in pairs:
-                if key.startswith("tw:") and is_teamwork(page):
+                if (key.startswith("tw:") and is_teamwork(page)) or key == "official:bruins":
                     owners[page].add(board)
         self_boards = {page for page, boards in owners.items() if boards == {page}}
     urls = sorted({page for rows in mapping.values() for page, _ in rows} - self_boards, key=lambda u: (hashlib.sha256(u.encode()).digest(), u))

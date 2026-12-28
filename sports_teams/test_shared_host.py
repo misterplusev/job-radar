@@ -46,3 +46,16 @@ class SharedGateTests(unittest.TestCase):
         self.assertEqual(sum(r["transport"]["attempted"] for r in results),1)
         self.assertTrue(all(r["transport"]["decision"]=="deferred" for r in results[1:]))
         self.assertFalse(any(may_close(r) for r in results))
+
+    def test_registered_bruins_board_cannot_stop_the_teamwork_host(self):
+        from jobradar import employer
+        keys=employer.routes("teams")
+        self.assertEqual(len(keys),152)
+        portal="https://careers.delawarenorth.com/bruins-jobs/"
+        self.assertEqual(keys["official:bruins"],{(portal,portal)})
+        self.assertEqual(sum(k.startswith("tw:") for k in keys),41)
+        with patch("requests.Session.get") as get:
+            obs=employer.observe("teams",gate=TeamworkGate(),only=["official:bruins"])
+        get.assert_not_called()
+        self.assertEqual(obs["official:bruins"][0][2],"same_as_listing")
+        self.assertFalse(employer.verify("official:bruins",obs,[],True,empty=True)["closure_authority"])

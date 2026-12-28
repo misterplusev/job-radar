@@ -47,7 +47,7 @@ def preflight_hosts(items, now):
         if end > now:
             held.add(host)
         elif (str(row.get('reason') or '').strip().casefold() in
-              {'access_refused', 'http 403', 'http 429'} and now-end < 24*3600):
+              {'access_refused', 'access_challenge', 'http 403', 'http 429'} and now-end < 24*3600):
             native.add(host)
     return dict(held=sorted(held), native=sorted(native-held))
 

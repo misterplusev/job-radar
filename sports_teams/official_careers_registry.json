@@ -3193,7 +3193,7 @@
     "directory_url": "https://www.nhl.com/info/teams/",
     "routes": [
       {
-        "official_page": "https://www.teamworkonline.com/hockey-jobs/boston-bruins-jobs/boston-bruins-jobs",
+        "official_page": "https://careers.delawarenorth.com/bruins-jobs/",
         "board_url": "https://careers.delawarenorth.com/bruins-jobs/",
         "label": "Reviewed official link",
         "source_key": "official:bruins",
